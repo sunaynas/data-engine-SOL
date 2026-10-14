@@ -1,0 +1,18 @@
+# data and run outputs
+data/
+runs/
+# videos and simulator assets
+*.mp4
+*.MP4
+*.avi
+*.mov
+*.mkv
+assets/
+third_party/
+# python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+# secrets
+.env
