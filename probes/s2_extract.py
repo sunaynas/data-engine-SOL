@@ -48,7 +48,12 @@ for i, clip in enumerate(clips):
     else:
         if spent >= args.max_usd:
             sys.exit(f"stopping: spent ${spent:.4f} >= --max-usd {args.max_usd}")
-        rec, _ = gemini.extract_raw(client, clip, run / "raw")
+        try:
+            rec, _ = gemini.extract_raw(client, clip, run / "raw")
+        except gemini.QuotaExhausted as e:
+            print(f"stopping at clip {i + 1}/{len(clips)}: daily quota exhausted ({e})")
+            args.limit, client = n_called, None
+            continue
         n_called += 1
     if rec is None:
         continue

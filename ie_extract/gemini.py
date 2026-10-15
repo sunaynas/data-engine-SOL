@@ -102,6 +102,8 @@ def extract_raw(client, clip, raw_dir):
             break
         except Exception as e:  # recorded, counted, never silently dropped
             rec = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            if "per day" in str(e):
+                raise QuotaExhausted(str(e)) from e
             if not _transient(e) or attempt == RETRIES:
                 break
             time.sleep(min(60, 5 * 2 ** attempt))
@@ -115,6 +117,10 @@ def extract_raw(client, clip, raw_dir):
 
 
 RETRIES = 4
+
+
+class QuotaExhausted(RuntimeError):
+    """Daily request quota used up: stop the run rather than retrying every remaining clip."""
 
 
 def _transient_msg(msg):
@@ -163,6 +169,7 @@ def to_goal_script(rec, clip, sha):
 
 def make_client():
     from google import genai
+    from google.genai import types
 
     key = os.environ.get("GEMINI_API_KEY")
     env_file = Path(__file__).resolve().parents[1] / ".env"  # gitignored
@@ -172,4 +179,7 @@ def make_client():
                 key = line.split("=", 1)[1].strip().strip("'\"")
     if not key:
         raise SystemExit("GEMINI_API_KEY is not set (environment or .env)")
-    return genai.Client(api_key=key)
+    # The SDK's own retries honour the server's Retry-After header, which on a daily-quota 429 is hours long
+    # and makes a call hang silently. Disable them; extract_raw retries short transient errors itself.
+    return genai.Client(api_key=key, http_options=types.HttpOptions(
+        timeout=120_000, retry_options=types.HttpRetryOptions(attempts=1, http_status_codes=[503])))
