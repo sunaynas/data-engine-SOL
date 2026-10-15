@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -26,7 +27,7 @@ from ie_core.schema import (Clip, GoalScript, Language, Producer, Step, StepArgs
 MODEL_ID = "gemini-3.8-flash"
 # USD per 1M tokens, paid tier, ai.google.dev/gemini-api/docs/pricing read 2026-10-14 (valid through 2026-12-31).
 # Thinking tokens are billed as output.
-PRICE_IN, PRICE_OUT = 0.75, 3.75
+PRICE_IN, PRICE_OUT = 0.75, 3.75  # free-tier runs cost $0; this is the paid-tier equivalent
 VIDEO_FPS = 2.0  # sampling density; clips are 4-12 s, so 8-24 frames at low resolution
 
 
@@ -94,16 +95,35 @@ def extract_raw(client, clip, raw_dir):
     path = Path(raw_dir) / f"{clip['clip_id']}.json"
     if path.exists():
         return json.loads(path.read_text()), True
-    try:
-        resp = request(client, clip["path"])
-        rec = {"ok": True, "interaction": resp.model_dump(mode="json", exclude_none=True)}
-    except Exception as e:  # recorded, counted, never silently dropped
-        rec = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    for attempt in range(RETRIES + 1):
+        try:
+            resp = request(client, clip["path"])
+            rec = {"ok": True, "interaction": resp.model_dump(mode="json", exclude_none=True)}
+            break
+        except Exception as e:  # recorded, counted, never silently dropped
+            rec = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            if not _transient(e) or attempt == RETRIES:
+                break
+            time.sleep(min(60, 5 * 2 ** attempt))
+    if not rec["ok"] and _transient_msg(rec["error"]):
+        return rec, False  # rate limit / server error: not cached, so a later run retries this clip
     rec.update(clip_id=clip["clip_id"], model_id=MODEL_ID, prompt_hash=PROMPT_HASH,
                requested_at=datetime.now(timezone.utc).isoformat())
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(rec, indent=1))
     return rec, False
+
+
+RETRIES = 4
+
+
+def _transient_msg(msg):
+    return any(s in msg for s in ("429", "RESOURCE_EXHAUSTED", "500", "502", "503", "504", "UNAVAILABLE",
+                                  "Timeout", "timed out", "ConnectError"))
+
+
+def _transient(e):
+    return _transient_msg(f"{type(e).__name__}: {e}")
 
 
 def usage_cost(rec):
