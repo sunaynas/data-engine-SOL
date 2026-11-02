@@ -48,7 +48,10 @@ Two full 20-seed runs, both reported, because the same seed did not always give 
 
 1. **Only 10 of 60 kitchen styles load with our assets.** All 50 *train* styles reference `gentex*` registry keys, which resolve to `generative_textures/...` (the `tex_generative` pack, not downloaded in S1). The 10 *test* styles (style001–010) don't.
    - With all styles allowed, 6 of 8 seeds failed at scene load with `Error opening file …/generative_textures/wall/tex063.png`.
-   - **This collides with the protocol's split rule:** we cannot sample training scenes from the train split without the `tex_generative` download. Size not checked yet.
+   - **This collides with the protocol's split rule:** we cannot sample training scenes from the train split without the `tex_generative` download.
+   - **Resolved 2026-11-02:** downloaded `tex_generative`. The zip is 1,184,675,536 bytes (906 files) and unpacks to 1.2 GB in `models/assets/generative_textures/`. It is now part of `env/fetch_robocasa_assets.sh`.
+     - Check: seeds 0–7 with `--style-ids 11..60` all loaded (styles 12, 22, 23, 30, 45, 46, 51, 57) with no asset error.
+     - The scripted policy succeeded on 5 of the 8 (`runs/s3-trainstyles/trials.jsonl`). That is a load check, not a success-rate estimate.
 2. **Scenes are not reproducible from the seed.**
    - Run alone, seed 2 put the tangerine left or right of the sink on different runs: 0.44 m vs 0.85 m from the gripper, giving success vs failure. Across 11 single-seed runs of seed 2 under the settings below: 5 × 0.44 m, 6 × 0.85 m (`runs/s3-scripted/{hash_*,repro_final,rep3_*,pin_*}/trials.jsonl`).
    - Other seeds (0, 4) were stable.
@@ -59,6 +62,6 @@ Two full 20-seed runs, both reported, because the same seed did not always give 
 
 ## What blocks the next session (S4, LeRobot recording)
 
-- Decide whether to download `tex_generative` (size unknown) so train-split styles load. Otherwise train and test would both come from styles 1–10.
+- ~~Decide whether to download `tex_generative`~~: done 2026-11-02 (see "What broke" 1). Train-split styles 11–60 now load.
 - Record the scene XML + `ep_meta` per episode, because seeds don't pin scenes.
 - Fix the gripper sign / rotation / delta conventions once in `ie_metrics/definitions.py` before recording (`docs/environment.md`, last trap).

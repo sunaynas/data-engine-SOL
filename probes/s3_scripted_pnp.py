@@ -39,7 +39,7 @@ ap.add_argument("--seeds", type=int, nargs="+", default=[0])
 ap.add_argument("--out", default="runs/s3-scripted")
 ap.add_argument("--size", type=int, default=384)
 ap.add_argument("--style-ids", type=int, nargs="+", default=list(range(1, 11)),
-                help="1-10 = the test-split styles; all 50 train styles need the tex_generative pack (not on disk)")
+                help="1-10 = the test-split styles, 11-60 = train; train styles need the tex_generative pack (env/fetch_robocasa_assets.sh)")
 args = ap.parse_args()
 
 TASK, ROBOT = "PickPlaceCounterToSink", "PandaOmron"
