@@ -267,8 +267,8 @@ from run_manifest import write_manifest  # noqa: E402
 
 constraint_lib = None
 if args.constrained:
-    import xgrammar
-    constraint_lib = {"library": "xgrammar", "version": xgrammar.__version__, "schema": "ModelResponse", "any_whitespace": False}
+    from importlib.metadata import version
+    constraint_lib = {"library": "xgrammar", "version": version("xgrammar"), "schema": "ModelResponse", "any_whitespace": False}
 write_manifest(run, sys.executable, {
     "git_sha": START_SHA, "schema_version": "0.1.0", "model_id": MODEL_ID, "hf_repo": args.repo,
     "hf_revision": args.revision, "gated_access": False, "family": args.family, "prompt_hash": PROMPT_HASH,
