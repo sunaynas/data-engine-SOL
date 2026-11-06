@@ -11,6 +11,7 @@ mkdir -p "$RUN/stage_logs"
 export PATH=~/miniforge3/bin:$PATH MAMBA_ROOT_PREFIX=~/miniforge3 OMNIGIBSON_HEADLESS=1 OMNI_KIT_ACCEPT_EULA=YES
 export SIMFOUNDRY_SEGMENTER=gdino_sam2 SIMFOUNDRY_GDINO_BOX_THRESHOLD=0.3
 export SIMFOUNDRY_SPEND_LEDGER="$RUN/gemini_ledger.jsonl" SIMFOUNDRY_SPEND_CAP_USD=${SPEND_CAP:-3.00}
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export CACHE_MODE=1 SIMFOUNDRY_MODEL_CACHE_DIR="$RUN/gemini_cache"
 set -a; . ~/Desktop/data-engine-SOL/.env; set +a
 cd "$REPO"
