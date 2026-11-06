@@ -92,7 +92,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--seed-source-frame", type=int, default=1096)
-    ap.add_argument("--show-source-frames", type=int, nargs="+", default=[1096, 1142, 1250, 1330])
+    ap.add_argument("--reseed-source-frame", type=int, default=1330,
+                    help="SAM 2 does not re-acquire an object that left view; detect again here and track to the clip end")
+    ap.add_argument("--show-source-frames", type=int, nargs="+", default=[1096, 1142, 1170, 1330])
     ap.add_argument("--width", type=int, default=960)
     args = ap.parse_args()
     device = "cuda"
@@ -106,6 +108,11 @@ def main():
     seed = args.seed_source_frame - CLIP_FIRST_SOURCE_FRAME
     objects = detect(small[seed], device)
     found, masks = track(list(small), objects, seed, device)
+    # Second, separate track over the later part of the clip, after the first tracks have died.
+    seed2 = args.reseed_source_frame - CLIP_FIRST_SOURCE_FRAME
+    objects2 = detect(small[seed2], device)
+    found2, masks2 = track(list(small[seed2 - 40:]), objects2, 40, device)
+    masks2 = {i + seed2 - 40: m for i, m in masks2.items()}
     wall = time.time() - t0
     peak = torch.cuda.max_memory_allocated() // 2**20
 
@@ -113,9 +120,12 @@ def main():
     (run / "tracks").mkdir(parents=True, exist_ok=True)
     np.savez_compressed(run / "tracks/masks_960w.npz", labels=[o["label"] for o in found],
                         frame_idx=sorted(masks), masks=np.stack([masks[i] for i in sorted(masks)]))
+    np.savez_compressed(run / "tracks/masks_960w_reseed.npz", labels=[o["label"] for o in found2],
+                        frame_idx=sorted(masks2), masks=np.stack([masks2[i] for i in sorted(masks2)]))
     presence = {o["label"]: float(np.mean([masks[i][k].any() for i in sorted(masks)])) for k, o in enumerate(found)}
     summary = {"seed_source_frame": args.seed_source_frame, "objects": objects, "frames_tracked": len(masks),
-               "frames_in_clip": len(small), "fraction_frames_with_nonempty_mask": presence, "wall_s": round(wall, 1),
+               "frames_in_clip": len(small), "reseed_source_frame": args.reseed_source_frame, "reseed_objects": objects2,
+               "reseed_frames_tracked": len(masks2), "fraction_frames_with_nonempty_mask": presence, "wall_s": round(wall, 1),
                "peak_torch_gpu_mib": peak, "gdino": GDINO, "sam2": SAM2}
     (run / "tracks/summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
@@ -123,8 +133,13 @@ def main():
         metric(run, "A.masks", o["label"], "seed_detection_score", o["score"])
         metric(run, "A.masks", o["label"], "fraction_frames_with_nonempty_mask", presence.get(o["label"], 0.0))
 
-    panels = [overlay(small[s - CLIP_FIRST_SOURCE_FRAME], found, masks[s - CLIP_FIRST_SOURCE_FRAME], f"source frame {s}")
-              for s in args.show_source_frames]
+    panels = []
+    for s in args.show_source_frames:
+        i = s - CLIP_FIRST_SOURCE_FRAME
+        if s >= args.reseed_source_frame:
+            panels.append(overlay(small[i], found2, masks2[i], f"source frame {s} (detected again at {args.reseed_source_frame})"))
+        else:
+            panels.append(overlay(small[i], found, masks[i], f"source frame {s} (track from {args.seed_source_frame})"))
     sheet = Image.new("RGB", (2 * args.width, 2 * H))
     for i, p in enumerate(panels):
         sheet.paste(p, ((i % 2) * args.width, (i // 2) * H))

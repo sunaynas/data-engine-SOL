@@ -10,7 +10,7 @@ VIDEO=~/vla-recon/results/2026-10-22/clips/clip_A_task.mp4
 mkdir -p "$RUN/stage_logs"
 export PATH=~/miniforge3/bin:$PATH MAMBA_ROOT_PREFIX=~/miniforge3 OMNIGIBSON_HEADLESS=1 OMNI_KIT_ACCEPT_EULA=YES
 export SIMFOUNDRY_SEGMENTER=gdino_sam2 SIMFOUNDRY_GDINO_BOX_THRESHOLD=0.3
-export SIMFOUNDRY_SPEND_LEDGER="$RUN/gemini_ledger.jsonl" SIMFOUNDRY_SPEND_CAP_USD=3.00
+export SIMFOUNDRY_SPEND_LEDGER="$RUN/gemini_ledger.jsonl" SIMFOUNDRY_SPEND_CAP_USD=${SPEND_CAP:-3.00}
 export CACHE_MODE=1 SIMFOUNDRY_MODEL_CACHE_DIR="$RUN/gemini_cache"
 set -a; . ~/Desktop/data-engine-SOL/.env; set +a
 cd "$REPO"
@@ -20,7 +20,7 @@ for s in $STAGES; do
   nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 1000 > "$RUN/stage_logs/vram_$s.csv" &
   SMI=$!
   t0=$(date +%s)
-  nice -n 10 bash scripts/pipeline/A_reconstruction/run.sh --no-stream --scene-name "$SCENE" --video-fpath "$VIDEO" \
+  flock ~/vla-recon/.gpu_big.lock nice -n 10 bash scripts/pipeline/A_reconstruction/run.sh --no-stream --scene-name "$SCENE" --video-fpath "$VIDEO" \
     --include "$s" -- s7_mesh.low_vram=true "$@" > "$RUN/stage_logs/stage_$s.log" 2>&1
   rc=$?
   kill $SMI 2>/dev/null; wait $SMI 2>/dev/null
