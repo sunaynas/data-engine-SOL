@@ -8,6 +8,7 @@ PandaOmron_modality.json. Actions keep raw robosuite gripper sign (-1 open, +1 c
 import argparse
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,18 @@ class H264Dataset(LeRobotDataset):
             write_info(self.meta.info, self.meta.root)
 
 
+def decode(path):
+    """Yields (3, 256, 256, 3) per step from the side-by-side lossless video."""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-threads", "2", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    size = 256 * 768 * 3
+    while True:
+        buf = p.stdout.read(size)
+        if len(buf) < size:
+            p.wait()
+            return
+        yield np.frombuffer(buf, np.uint8).reshape(256, 768, 3).reshape(256, 3, 256, 3).transpose(1, 0, 2, 3)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default="runs/c-goalscript-exec")
@@ -48,7 +61,7 @@ def main():
     if root.exists():
         shutil.rmtree(root)
     modality = json.loads(Path(args.modality).read_text())["action"]
-    frame_files = sorted(run.glob("raw/*/seed*/frames.npy"), key=lambda p: (p.parts[-3], int(p.parts[-2][4:])))
+    frame_files = sorted(run.glob("raw/*/seed*/frames_lossless.mkv"), key=lambda p: (p.parts[-3], int(p.parts[-2][4:])))
     img = {"dtype": "video", "shape": (256, 256, 3), "names": ["height", "width", "channel"], "video_info": VIDEO_INFO}
     ds = H264Dataset.create(
         repo_id="local/c-goalscript-exec", root=root, robot_type="PandaOmron", fps=FPS,
@@ -65,7 +78,7 @@ def main():
     index = []
     for ep, fp in enumerate(frame_files):
         raw = fp.parent
-        frames = np.load(fp, mmap_mode="r")
+        frames = decode(fp)
         low = np.load(raw / "lowdim.npz")
         script = json.loads((raw / "goal_script.json").read_text())
         lang = script["language"]["instruction"]
@@ -74,14 +87,15 @@ def main():
         for key, (a, b) in HDF5_ACTION.items():
             action[:, modality[key]["start"]:modality[key]["end"]] = low["action"][:, a:b]
         T = len(action)
-        for i in range(T):
-            frame = {f"observation.images.{c}": np.asarray(frames[i, k]) for k, c in enumerate(CAMS)}
+        for i, images in enumerate(frames):
+            frame = {f"observation.images.{c}": np.array(images[k]) for k, c in enumerate(CAMS)}
             frame.update({"observation.state": low["state"][i], "action": action[i],
                           "annotation.human.task_description": np.array([tid], dtype=np.int64),
                           "annotation.human.task_name": np.array([tid], dtype=np.int64),
                           "next.reward": np.array([low["reward"][i]], dtype=np.float32),
                           "next.done": np.array([i == T - 1], dtype=bool)})
             ds.add_frame(frame, task=lang)
+        assert i == T - 1, f"{fp}: {i + 1} frames, {T} actions"
         ds.save_episode()
         extras = root / "extras" / f"episode_{ep:06d}"
         extras.mkdir(parents=True, exist_ok=True)

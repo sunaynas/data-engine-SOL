@@ -9,7 +9,7 @@ actually in the scene; the target noun picks the RoboCasa task, because each tar
 A noun with no RoboCasa category still builds a scene (obj_groups="all"), finds no match and is counted as
 wrong_object_grounded with no rollout. Success is always the env's own _check_success().
 
-Writes per episode: raw/<script>/seed<k>/{ep_meta.json, model.xml.gz, states.npz, lowdim.npz, frames.npy (successes,
+Writes per episode: raw/<script>/seed<k>/{ep_meta.json, model.xml.gz, states.npz, lowdim.npz, frames_lossless.mkv (successes,
 removed after LeRobot conversion)} and videos/<script>_seed<k>.mp4 with the script panel. Robot is PandaOmron with base
 and torso actions 0, as in probes/s3_scripted_pnp.py. Uses the `ie` env; pydantic is not in it, so the schema check runs
 in `ie-extract`.
@@ -18,6 +18,7 @@ import argparse
 import gzip
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -46,6 +47,8 @@ VIDEO_CAMS = ("robot0_agentview_center", "robot0_eye_in_hand")
 POS_MAX, ROT_MAX = 0.05, 0.5
 OPEN, CLOSE = -1.0, 1.0
 LIFT_OK_M, HELD_M, REACH_OK_M, TARGET_XY_OK_M = 0.10, 0.08, 0.03, 0.05
+CARRY_CLEARANCE_M = 0.12
+CARRY_SPEED = 0.4  # fraction of OSC output_max while holding; at 1.0 objects slipped out on long sideways moves (v1 run)
 FONT = ImageFont.load_default(size=15)
 FONT_B = ImageFont.load_default(size=17)
 
@@ -109,11 +112,11 @@ class Panel:
         return np.asarray(im)
 
 
-def write_video(frames, path):
+def write_video(frames, path, lossless=False):
     h, w, _ = frames[0].shape
+    codec = ["-c:v", "libx264rgb", "-qp", "0", "-preset", "veryfast"] if lossless else ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26"]
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "20",
-                          "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26", "-threads", "2", str(path)],
-                         stdin=subprocess.PIPE)
+                          "-i", "-", *codec, "-threads", "2", str(path)], stdin=subprocess.PIPE)
     for f in frames:
         p.stdin.write(np.ascontiguousarray(f).tobytes())
     p.stdin.close()
@@ -139,7 +142,7 @@ def run_trial(script, seed, categories, args, out):
     )
     obs = env.reset()
     ep_meta = env.get_ep_meta()
-    scene = {c["name"]: c["info"]["cat"] for c in ep_meta["object_cfgs"]}
+    scene = {c["name"]: str(c["info"]["cat"]) for c in ep_meta["object_cfgs"]}
     rec.update(task=task, layout_id=ep_meta.get("layout_id"), style_id=ep_meta.get("style_id"), scene_objects=scene,
                env_lang=ep_meta.get("lang"))
     raw = out / "raw" / sid / f"seed{seed}"
@@ -194,11 +197,11 @@ def run_trial(script, seed, categories, args, out):
         v = [env.sim.render(args.size, args.size, camera_name=c)[::-1] for c in VIDEO_CAMS]
         frames_vid.append(np.concatenate(v + [panel.render(current[0], len(frames_vid), note)], 1))
 
-    def act(target, grip):
+    def act(target, grip, speed=1.0):
         Rb = env.sim.data.body_xmat[base_body].reshape(3, 3)
         a = np.zeros(env.action_dim)
         if target is not None:
-            a[0:3] = np.clip(Rb.T @ (target - eef()) / POS_MAX * 1.5, -1, 1)
+            a[0:3] = np.clip(Rb.T @ (target - eef()) / POS_MAX * 1.5, -speed, speed)
         z = env.sim.data.site_xmat[eef_site].reshape(3, 3)[:, 2]
         axis = np.cross(z, [0.0, 0.0, -1.0])
         ang = np.arctan2(np.linalg.norm(axis), z @ [0.0, 0.0, -1.0])
@@ -215,9 +218,9 @@ def run_trial(script, seed, categories, args, out):
         last_obs[0] = next_obs
         rewards.append(float(r))
 
-    def go(target, grip, n, tol=0.01):
+    def go(target, grip, n, tol=0.01, speed=1.0):
         for _ in range(n):
-            act(target, grip)
+            act(target, grip, speed)
             if np.linalg.norm(target - eef()) < tol:
                 return True
         return False
@@ -227,7 +230,7 @@ def run_trial(script, seed, categories, args, out):
             act(None, grip)
 
     reached, measures = {}, {}
-    o0 = obj()
+    o0, eef_start = obj(), eef()
     rec.update(obj_start=o0.round(3).tolist(), eef_start=eef().round(3).tolist(),
                obj_to_eef_xy_m=round(float(np.linalg.norm(o0[:2] - eef()[:2])), 3))
     for step in script["steps"]:
@@ -246,13 +249,18 @@ def run_trial(script, seed, categories, args, out):
             measures["object_lift_m"] = round(float(obj()[2] - lift_from[2]), 3)
         elif verb == "place":
             t = target_eef()
-            reached["above_target"] = go(np.array([t[0], t[1], eef()[2]]), CLOSE, 150)
-            reached["descend_to_target"] = go(target_eef(), CLOSE, 80)
+            # from a sink floor the 20 cm lift only reaches rim height; rise clear before moving sideways
+            carry_z = max(eef()[2], t[2] + CARRY_CLEARANCE_M)
+            go(np.array([eef()[0], eef()[1], carry_z]), CLOSE, 80, speed=CARRY_SPEED)
+            reached["above_target"] = go(np.array([t[0], t[1], carry_z]), CLOSE, 300, speed=CARRY_SPEED)
+            reached["descend_to_target"] = go(target_eef(), CLOSE, 120, speed=CARRY_SPEED)
             measures["eef_obj_dist_before_release_m"] = round(float(np.linalg.norm(eef() - obj())), 3)
             measures["eef_xy_to_target_at_release_m"] = round(float(np.linalg.norm(eef()[:2] - t[:2])), 3)
         elif verb == "release":
             hold(OPEN, 20)
-            reached["retreat"] = go(eef() + [0, 0, 0.30], OPEN, 60)
+            # up first, then back toward the start pose: at full stretch the arm cannot rise 30 cm straight up
+            go(eef() + [0, 0, 0.08], OPEN, 30)
+            reached["retreat"] = go(eef_start, OPEN, 150, tol=0.03)
             hold(OPEN, 20)
         else:
             raise ValueError(f"unknown verb {verb}")
@@ -287,7 +295,9 @@ def run_trial(script, seed, categories, args, out):
     (raw / "goal_script.json").write_text(json.dumps(script, indent=1))
     (raw / "result.json").write_text(json.dumps(rec, indent=1, default=str))
     if success:
-        np.save(raw / "frames.npy", np.stack(frames_ds))  # (T, 3, 256, 256, 3); removed after LeRobot conversion
+        # lossless, 3 cameras side by side (768x256), decoded by c_to_lerobot.py and removed after conversion: raw arrays
+        # were ~300 MB per episode, too much on a disk with ~20 GB free
+        write_video([np.concatenate(list(f), 1) for f in frames_ds], raw / "frames_lossless.mkv", lossless=True)
     vid = out / "videos" / f"{sid}_seed{seed}.mp4"
     vid.parent.mkdir(exist_ok=True)
     write_video(frames_vid, vid)
@@ -308,6 +318,8 @@ def main():
     for path in args.scripts:
         script = load_script(path)
         for seed in args.seeds:
+            if shutil.disk_usage(out).free < 4e9:
+                raise SystemExit(f"under 4 GB free, stopping before {script['script_id']} seed {seed}")
             t0 = time.time()
             try:
                 rec = run_trial(script, seed, categories, args, out)
