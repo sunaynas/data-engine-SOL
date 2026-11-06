@@ -20,8 +20,10 @@ def main():
     for sid, r in sorted(best.items()):
         vid = run / r["video"]
         still = run / "stills" / f"{sid}.jpg"
-        # last frame, showing the verdict in the panel
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-threads", "2", "-sseof", "-0.2", "-i", str(vid), "-frames:v", "1", "-q:v", "3", str(still)], check=True)
+        # 45 control steps into the release step (20 fps): the object is down and the gripper is lifting away.
+        # The final frame hides it: by then the arm is back at its start pose, in front of the agent camera.
+        release = next(st["first_control_step"] for st in r["steps"] if st["verb"] == "release")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-threads", "2", "-ss", f"{(release + 45) / 20:.2f}", "-i", str(vid), "-frames:v", "1", "-q:v", "3", str(still)], check=True)
         picks.append({"script_id": sid, "seed": r["seed"], "n_steps": r["n_steps"], "video": r["video"], "still": str(still.relative_to(run))})
     (run / "montage_picks.json").write_text(json.dumps(picks, indent=1))
     print(json.dumps(picks, indent=1))
