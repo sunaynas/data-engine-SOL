@@ -27,12 +27,13 @@ ap.add_argument("--run-id", default="s2-probe-v1")
 ap.add_argument("--limit", type=int, default=None)
 ap.add_argument("--max-usd", type=float, default=5.0)
 ap.add_argument("--score-only", action="store_true")
+ap.add_argument("--clips", default="data/probe/clips.jsonl")
 args = ap.parse_args()
 
 run = ROOT / "runs" / args.run_id
 (run / "raw").mkdir(parents=True, exist_ok=True)
 (run / "scripts").mkdir(exist_ok=True)
-clips = [json.loads(line) for line in (ROOT / "data/probe/clips.jsonl").read_text().splitlines()]
+clips = [json.loads(line) for line in (ROOT / args.clips).read_text().splitlines()]
 sha = gemini.git_sha()
 
 client = None if args.score_only else gemini.make_client()

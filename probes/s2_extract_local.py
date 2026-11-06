@@ -66,6 +66,7 @@ ap.add_argument("--revision", required=True, help="exact commit sha of the HF re
 ap.add_argument("--run-id", required=True)
 ap.add_argument("--limit", type=int, default=None, help="run at most this many uncached clips")
 ap.add_argument("--score-only", action="store_true")
+ap.add_argument("--clips", default="data/probe/clips.jsonl")
 ap.add_argument("--prompt-variant", choices=sorted(PROMPT_VARIANTS), default="schema")
 ap.add_argument("--constrained", action="store_true", help="xgrammar JSON-schema-guided decoding")
 ap.add_argument("--max-new-tokens", type=int, default=1024)
@@ -78,7 +79,7 @@ PROMPT_HASH = hashlib.sha256((LOCAL_PROMPT + MODEL_ID + ("xgrammar" if args.cons
 run = ROOT / "runs" / args.run_id
 (run / "raw").mkdir(parents=True, exist_ok=True)
 (run / "scripts").mkdir(exist_ok=True)
-clips = [json.loads(line) for line in (ROOT / "data/probe/clips.jsonl").read_text().splitlines()]
+clips = [json.loads(line) for line in (ROOT / args.clips).read_text().splitlines()]
 sha = git_sha()
 # Other work commits to this branch during long runs, so the SHA is fixed when the run starts.
 START_SHA = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
