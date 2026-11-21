@@ -11,11 +11,12 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: **7.2 GB free at start,
 | 0 | Take stock | done | this table. No Nov 13 report exists anywhere (searched `~/vla-project`, `~/vla-recon`, this repo); no commits in any repo between Nov 6 and today. |
 | 1 | SimFoundry objects → MuJoCo, settle | **done** | `runs/r1-simfoundry-mjcf/` |
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
-| 3 | SceneRig on frame 1096 | not started; feasibility check running | — |
+| 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | not started | — |
 | 5 | DROID open-loop replay | not started; episode/calibration search running | — |
 | 6 | Cost and compute | partial (SimFoundry from the Nov 6 run) | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
+| 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
 
 ## Machine state found at the start (affects everything below)
 - **The sim env `ie` had been deleted** (`~/miniconda3/envs/` was empty). Rebuilt with `bash env/install.sh` (log `logs/ie-rebuild-2026-11-21.log`). robosuite `5ce6643f`, robocasa `4f8a2980`, mujoco 3.3.1, numpy 2.2.5 match the pins. Unpinned deps drifted slightly (e.g. opencv-python 5.0.0.93 → 5.1.0.95, pillow 12.3.0 → 13.0.0). The script's last step (`setup_macros`) stops at an interactive prompt because `macros_private.py` already exists; harmless. Added `imageio-ffmpeg` for mp4 writing.
@@ -112,11 +113,42 @@ Figure: `figures/t2_board_swap.jpg`. Video: `videos/t2_board_swap_oblique.mp4`.
 ~/miniconda3/envs/ie/bin/python probes/r2_swap.py --run runs/r1-simfoundry-mjcf --iter iter_4 --category cutting_board --model cutting_board_12 --out runs/r2-swap-board
 ```
 
-## 3. SceneRig on frame 1096
-Not started yet: install and feasibility check in progress.
+## 3. SceneRig on frame 1096: blocked before install
+
+Nothing was installed or run. The repo (github.com/Red-Fairy/SceneRig, read at HEAD on 2026-11-21) needs, before it can process a single image:
+- **Disk: about 150 GB** (`README.md:32`); we have 5.5 GB. Weights alone (HF API sizes): SAM 3D Objects 13.2 GB, MolmoPoint-8B 34.7 GB, Qwen-Image-Edit-2509 57.7 GB, SAM 3 (`sam3.pt` only, ~3.45 GB), MoGe-2 1.3 GB.
+- **Gated models:** `facebook/sam3` and `facebook/sam-3d-objects` are both manually gated (`scripts/download_weights.sh`). There is no switch to substitute SAM 2 or skip SAM 3D. You now have SAM 3 access; SAM 3D is a separate gate.
+- **Isaac Sim 5.1.0, even for preprocessing.** The runner hard-requires `physics/pose_changes.json` (`lib/runners/static_scene.py:36-77`), which only the Isaac settle writes. That means the Isaac EULA and a large install.
+- **A Claude key by default** (`claude-opus-5`; $4.22 per scene per the paper's Appendix D). The code routes every provider through an OpenAI-compatible client chosen from the model name (`lib/utils/common.py:892-958`), so Gemini may work, but nobody has tested it. GPT-Image-2 is optional.
+- **Output:** USD, `.blend`, and a GLB per object. **No MJCF or URDF writer.** Support surfaces become static triangle-mesh colliders in USD (`isaac_add_physics.py:14`).
+- **Its trajectory replay is not on DROID.** The paper's 20/25 (SceneRig) vs 9/25 (SimFoundry) comes from 25 teleop demos on the authors' own calibrated bimanual robot in Isaac Sim (§5.2; the paper never mentions DROID). The criterion (App. C.4–C.5) is a geometric predicate on final object centroids relative to the container: a rim circle for plates and bowls, a wall circle for cups, the bin's box for bins. A missing required object counts as a failure, and so does a hallucinated object left outside the bin.
+Sources: subagent read of the repo and paper. I re-checked the disk line, the `pose_changes.json` requirement and the absence of DROID in the paper text myself.
 
 ## 4. SceneRig vs SimFoundry on frame 1096
-Not started.
+
+**Reference masks** (one shared set, `runs/r4-compare/ref_masks_960x540.npz`, all checked by eye in `ref_masks_overlay.png`):
+- Cutting board, rice cooker and wok come from the Nov 6 SAM 2.1 video tracks (seeded by Grounding DINO at 1096).
+- Colander and dish rack were not tracked on Nov 6. They are SAM 2.1.1 image masks from box + point prompts I picked by eye, recorded in `ref_masks.json` (predicted IoU 0.92 and 0.87).
+- The spatula is not a reference object: SimFoundry merged it into the colander mesh, and that mesh is scored against the colander.
+- The counter is not scored with a mask: the Nov 6 "counter" track is speckle along edges, so it is unusable.
+
+**IoU:** MuJoCo segmentation from the input camera (visible pixels per body, so occlusion matches the reference), downsampled to 960 × 540. A mean over the 5 reference objects counts a missing object as 0. This is a 2D proxy; EPIC has no 3D ground truth.
+
+| Reference object | SimFoundry IoU, reconstructed pose | SimFoundry IoU, after 2 s settle | SceneRig, reconstructed | SceneRig, after settle |
+|---|---|---|---|---|
+| cutting board | 0.666 | 0.294 | pending | pending |
+| rice cooker | 0.763 | 0.652 | pending | pending |
+| wok | 0.577 | 0.347 | pending | pending |
+| colander | 0.502 | 0.563 | pending | pending |
+| dish rack | 0.430 | 0.385 | pending | pending |
+| frying pan (no real object) | — (5243 px, no real object) | — (5880 px, no real object) | pending | pending |
+| **mean over the 5 reference objects** | **0.588** | **0.448** | pending | pending |
+
+Files: `runs/r4-compare/simfoundry_iou.json`; figures `runs/r4-compare/simfoundry_recon_overlay.png`, `simfoundry_settled_overlay.png` (reference outlines in white).
+
+**Counter:** SimFoundry's only support is an infinite plane at its fitted counter height. It has no extent, edge, wall or sink, so "does the counter match the image in extent" is no for SimFoundry by construction.
+
+**Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry 5/6 objects move more than 2 cm; 0/6 leave the support (an infinite plane cannot be left).
 
 ## 5. DROID open-loop replay
 Not started.
@@ -138,6 +170,45 @@ Paper: "Real2Gym: Building Gyms from Videos, Bringing Skills to Robots", arXiv 2
 **Decision: not run.** Blockers on this box: no OpenAI key or Codex CLI (a new paid key needs your OK), no license (reuse rights are a question for Mellon), gated SAM 3, and ~5 GB of free disk for MoGe-3, Blender, SAM 3 and GraspNet together. Because its success number is LLM-judged, it is **not comparable** to SceneRig's physics replay criterion even if it ran. What we could use without running it: the no-teleport, staged-contact physics gate, as a design reference.
 Subagent research, with the two decisive claims (no license; `codex exec`) re-checked by me. Paper text copy: scratchpad `r2g.txt` (not kept in the report folder).
 
+## 7b. Real2Gym as a SceneRig fallback
+
+Checked on 2026-11-21 with no installs and no model downloads. The project page real2gym.github.io links the official repos `real2gym/Real2Gym` (HEAD `512548cd`, 39 MB shallow clone: an agent skill, prompt and docs, partly in Chinese) and `real2gym/R2G_Agent` (HEAD `c4c904b6`, 3.8 MB: the agent runtime). Both were shallow-cloned to a scratch folder and read, not run. Paper: arXiv 2609.37089 v1.
+
+**Your five paper claims, checked against the repo:**
+
+| Claim | Paper | Repo |
+|---|---|---|
+| Blender 4.5.3, MuJoCo 3.3.7 | yes (§4.1 implementation details) | **not pinned**: no Blender version anywhere; `R2G_Agent/setup.cfg:24` says `mujoco>=3.2,<4` |
+| Support surfaces and background are meshes with collision | supports yes: instances, "supporting surfaces" included, are complete meshes; the MuJoCo model has "collision geometries, container cavities"; edits propagate to "collision meshes, supporting surfaces" | supports yes: display assets and collision proxies are separate, containers keep cavities, and a collision audit covers table legs and bases (`Real2Sim Prompt.md:92,95`). **Background is "core background display"** (step 5 table, `Real2Sim Prompt.md:29`), so it may be visual only. |
+| Input: human or robot demo video (single/multi-view) + robot URDF; depth optional (MoGe-3 / π³) | yes | yes: robot via URDF/MJCF (`README.md:84`); MoGe-3 single-view, Pi3X multi-view (`getting-started.md:28-29`) |
+| SAM 2 for scene parsing, SAM 3 only in agent perception | yes | consistent: the geometry docs cite SAM 2 (`geometry-initialization.md:79`); SAM 3 only in agent adapters (`R2G_Agent/roboagent/backends/droid.py:160`) |
+| GPT-6 Astra builds the scene | yes | yes (`README.md:17`); the agent side runs `codex exec` (`R2G_Agent/roboagent/command.py:7`) |
+
+**Comparison.** Each cell says where it came from.
+
+| | Real2Gym | SceneRig |
+|---|---|---|
+| Input | demo video, single- or multi-view, plus a robot URDF/MJCF; intrinsics/poses optional; RGB-only allowed with uncertainty marked *(paper; repo `input-and-retargeting.md:11`)* | one RGB image, plus optional metric depth (`.npy`) and intrinsics *(repo `static_scene.py:117-147`)* |
+| Simulator | MuJoCo, with Blender for appearance *(paper, repo)* | Isaac Sim 5.1.0, required even for preprocessing *(repo)* |
+| Output format | `.blend` + MJCF + initial keyframe + NPZ state trajectory *(repo `output-contract.md`)* | USD, `.blend`, a GLB per object; no MJCF/URDF *(repo)* |
+| Loads in our RoboCasa env (mujoco 3.3.1)? | **unknown, not tested.** Built with MuJoCo 3.3.7 *(paper)*; the repo allows ≥3.2. MJCF from a newer 3.3.x may use attributes 3.3.1 rejects. No scenes are released to test with. | no: needs a USD→MJCF converter we would write *(repo)* |
+| Support surfaces as colliders | yes for supports; background probably visual only *(paper; repo, see above)* | yes, static triangle-mesh colliders, friction 0.8, in USD *(repo `isaac_add_physics.py:14`)* |
+| Gated models | SAM 3 for the agent only; SAM 2, MoGe-3, Pi3X not gated as far as stated *(paper; repo)*. Gating of MoGe-3: **unknown** | SAM 3 and SAM 3D Objects, both manually gated *(repo)* |
+| Scene construction without the agent needs SAM 3? | no: construction uses SAM 2 *(paper)*. But **construction is itself done by GPT-6 Astra** following the skill; there is no non-LLM path *(repo)* | yes: SAM 3 is the core segmenter, with no SAM 2 switch *(repo)* |
+| Paid APIs, cost per scene | OpenAI GPT-6 Astra (Codex CLI) required *(repo)*; scene-construction cost **unknown** (the paper costs only policy execution, "excluding scene construction") *(paper)* | Claude Opus 5 by default; $4.22/scene with Opus 5, $6.24 with GPT-6 Astra *(paper App. D)*; GPT-Image-2 optional *(repo)* |
+| Disk to install, incl. weights | **unknown**: the repo states no figure. Needs MoGe-3, Pi3X, SAM 2, SAM 3 + Contact-GraspNet services, Blender, FFmpeg *(repo)* | ~150 GB *(repo `README.md:32`)* |
+| GPU memory, runtime per scene | **unknown**: "No fixed hardware/runtime claim" *(repo `getting-started.md`)* | SAM 3D ~13 GB on GPU *(repo `sam3d_server.py:5`)*; rest unknown |
+| Can take an EPIC clip (single-view egocentric) | **probably**: evaluated on EgoDex egocentric human video *(paper)*; single-view via MoGe-3 and RGB-only allowed *(repo)*. EgoDex has 3D hand tracking and EPIC doesn't, so hands would have to be estimated *(repo `input-and-retargeting.md:11`)*. Untested on EPIC. | one frame of it *(repo)* |
+| Can replay recorded DROID joint and gripper states | yes: same hardware with measured joints reuses the joint sequence, timestamps and gripper state *(repo `input-and-retargeting.md:33`)*; evaluated on 12 DROID scenes *(paper)* | no replay code released *(repo)*; the paper's replay is on their own robot, not DROID *(paper)* |
+| License | **none** (`license: null` on both repos; `docs/guides/licensing.md`) *(repo)* | not checked |
+| Own success measure | LLM-judged "simulation success" (action fidelity × task completion), not a physics predicate *(paper App. E)* | geometric centroid predicate *(paper App. C.4)* |
+
+**Bottom line:** Real2Gym is closer to what we need: MuJoCo-native, video in, support surfaces as colliders, recorded DROID joints replayed, and no Isaac Sim or SAM 3D. Its costs:
+- **An OpenAI/Codex account is required**, because scene construction *is* the GPT-6 Astra agent.
+- **Disk:** an unknown but certainly several-GB set of models.
+- **No license.**
+- **No version-matched MJCF** to confirm it loads in mujoco 3.3.1.
+
 ## 6. Cost and compute
 
 | Method | Scene | Stage | Wall time | GPU min | Peak VRAM | API calls | Tokens | USD | Failures | Source |
@@ -152,4 +223,4 @@ Subagent research, with the two decisive claims (no license; `codex exec`) re-ch
 - Task 2 grasp: the board did not stay put (19.8 cm after 2 s), per the brief's condition.
 
 ## Open questions for Mellon
-- (to be filled)
+- If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)
