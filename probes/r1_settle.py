@@ -116,13 +116,19 @@ def contacts_by_body(m, d):
 
 
 def lowest_point_z(m, d, body):
+    """lowest world z over the collision geoms of a body (mesh vertices; AABB corners for primitives)."""
     zs = []
     for g in range(m.ngeom):
-        if m.geom_bodyid[g] != body or m.geom_contype[g] == 0:
+        if m.geom_bodyid[g] != body or (m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0):
             continue
-        mid = m.geom_dataid[g]
-        v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
-        zs.append((v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min())
+        Rg = d.geom_xmat[g].reshape(3, 3)
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            mid = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        else:
+            c, h = m.geom_aabb[g][:3], m.geom_aabb[g][3:]
+            v = c + h * np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)])
+        zs.append((v @ Rg.T + d.geom_xpos[g])[:, 2].min())
     return float(min(zs))
 
 

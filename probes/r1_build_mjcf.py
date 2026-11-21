@@ -94,6 +94,8 @@ def main():
             "world_min_z_visual_m": round(float(world_vis[:, 2].min()), 4),
             "world_hull_aabb_m": [world_hull.min(0).round(4).tolist(), world_hull.max(0).round(4).tolist()],
         })
+        obb = vis.bounding_box_oriented.primitive
+        obb_world = T @ np.asarray(obb.transform)  # columns = OBB axes in world, translation = OBB center
         kd = sorted(urdf.parent.glob("material/*_Kd.png"))
         objects.append({
             "iter": oi["name"], "label": labels[oi["name"]], "category": oi["category"], "model": oi["model"],
@@ -101,6 +103,7 @@ def main():
             "texture": str(kd[0].resolve()) if kd else None,
             "init_pos": T[:3, 3].tolist(),
             "init_quat_wxyz": np.roll(R.from_matrix(T[:3, :3]).as_quat(), 1).tolist(),
+            "obb_world": obb_world.tolist(), "obb_extents": np.asarray(obb.extents).tolist(),
         })
         print(checks[-1])
 
