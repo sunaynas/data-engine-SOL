@@ -14,7 +14,7 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
 | 5 | DROID open-loop replay | **not run.** Calibration and episode search done; no episodes downloaded, no replay harness built (time, and SceneRig's replay turned out not to be on DROID) | §5 |
-| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **running** (started Sun ~18:50 ET) | `runs/a-recon-sam3/` |
+| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **stopped at stage 5: CUDA OOM on the shared GPU.** Stages 3–4 passed with real SAM 3; not retried while another user's 10.8 GB job is on the card | `runs/a-recon-sam3/stages.tsv`, `stage_logs/stage_5.log:90` |
 | 6 | Cost and compute | **partial**: SimFoundry Nov 6 measured, SAM 3 re-run pending, SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
 | 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
@@ -236,7 +236,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 |---|---|---|---|---|---|---|---|---|---|---|
 | SimFoundry (GDINO + SAM 2.1 stand-in) | EPIC 1096 | stages 3–14, Nov 6 run (not re-run) | see `runs/a-recon-sam2gdino/stages.tsv` | — | whole-card peak 24,053 MiB incl. other users | 25 Gemini | 71,300 in / 16,750 out / 18,176 thinking | ≈2.13 (estimate from logged tokens at published prices) | 2 OOM (stage 5, 7) | `runs/a-recon-sam2gdino/gemini_ledger.jsonl`, Nov 6 report |
 | SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
-| SimFoundry, real SAM 3 | EPIC 1096 | stages 3–12 | see `runs/a-recon-sam3/stages.tsv` | | | | | | | running |
+| SimFoundry, real SAM 3 | EPIC 1096 | stages 3, 4, 5 (5 failed) | 12 s, 3 s, 36 s | <1 | whole-card peaks 5,781 / 174 / 24,054 MiB (stage 5 includes another user's 10.8 GB job) | 1 Gemini | 271 in / 1,270 out / 206 thinking | 0.139 (estimate from logged tokens) | stage 5 OOM | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
 | SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
 | Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7, §7b) | — |
 
@@ -253,6 +253,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
 - **Task 5 DROID replay:** not run; groundwork in §5. Reasons: time, and an unresolved spend question (SimFoundry costs about $2 of Gemini per scene).
 - **Depth-fitted counter and wall for SimFoundry:** planned as the "other video-to-mesh route" so the board has a wall to lean on; not started.
+- **SimFoundry with real SAM 3 (stages 5–12):** stage 5 ran out of GPU memory at 18:49 ET on Nov 22, when another user's 10.8 GB job started on the shared card (our process held 12.5 GB). Not retried, per the shared-GPU rule. Stages 3–4 passed with real SAM 3 (`facebook/sam3` @ `3c879f39`, `sam3.pt` only). Output folder: `Data/clip_A_task_sam3`; Nov 6 stand-in outputs untouched.
 - **Protocol funnel counters (§9):** not computed for these runs.
 - Task 7 Real2Gym: OpenAI/Codex account required, no license, no released scenes (§7).
 - Task 2 grasp: the board did not stay put (19.8 cm after 2 s), per the brief's condition.
