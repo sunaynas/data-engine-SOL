@@ -1,8 +1,8 @@
 # Reconstruction for the Nov 23 meeting: SimFoundry in MuJoCo, SceneRig, DROID replay
 
-Status as of **2026-11-21 (Sat)**. Living document: the status table is kept current.
+Status as of **2026-11-22 (Sun) evening**. Living document: the status table is kept current.
 Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Every number below names the file it comes from.
-Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: **7.2 GB free at start, 5.5 GB now** (the disk is 100% full; see "Machine state").
+Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday; **398 GB free on Sunday evening** after space was freed elsewhere on the machine (not by us).
 
 ## Status
 
@@ -11,10 +11,11 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: **7.2 GB free at start,
 | 0 | Take stock | done | this table. No Nov 13 report exists anywhere (searched `~/vla-project`, `~/vla-recon`, this repo); no commits in any repo between Nov 6 and today. |
 | 1 | SimFoundry objects → MuJoCo, settle | **done** | `runs/r1-simfoundry-mjcf/` |
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
-| 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
-| 4 | SceneRig vs SimFoundry | not started | — |
-| 5 | DROID open-loop replay | not started; episode/calibration search running | — |
-| 6 | Cost and compute | partial (SimFoundry from the Nov 6 run) | §6 |
+| 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
+| 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
+| 5 | DROID open-loop replay | **not run.** Calibration and episode search done; no episodes downloaded, no replay harness built (time, and SceneRig's replay turned out not to be on DROID) | §5 |
+| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **running** (started Sun ~18:50 ET) | `runs/a-recon-sam3/` |
+| 6 | Cost and compute | **partial**: SimFoundry Nov 6 measured, SAM 3 re-run pending, SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
 | 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
 
@@ -150,8 +151,28 @@ Files: `runs/r4-compare/simfoundry_iou.json`; figures `runs/r4-compare/simfoundr
 
 **Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry 5/6 objects move more than 2 cm; 0/6 leave the support (an infinite plane cannot be left).
 
-## 5. DROID open-loop replay
-Not started.
+## 5. DROID open-loop replay: not run
+
+Nothing was downloaded or replayed. What was established, so the next session can start directly. This is subagent web research: the DROID file facts were not re-checked by downloading.
+- **"DROID-D" was not found.** A web search for it returned only the DROID paper, the KarlP/droid annotations and third-party calibration papers. Maybe Mellon means something else by the name (open question).
+- **Calibration to use instead:** `huggingface.co/KarlP/droid`, `cam2base_extrinsics.json` (16.2 MB, 36,084 episodes).
+  - Each entry is keyed by episode ID and holds one camera serial with `[x, y, z, rx, ry, rz]`, **camera → robot base**, Euler `xyz`.
+  - `source: GT` entries carry a mask-IoU quality score (median 0.83).
+  - The pose pairs with the left lens per the authors' notebook. That's an inference, not documented.
+  - Stock DROID extrinsics give a robot-mask IoU of 0.0186 per arXiv 2409.10441, so they shouldn't be used.
+- **Per-episode download** works anonymously over HTTPS from `gs://gresearch/robotics/droid_raw/1.0.1/<lab>/success/<date>/<time>/`, at about 30–40 MB per episode without `trajectory_im128.h5`.
+  - `trajectory.h5` has `action/joint_position` (T × 7) and `action/gripper_position`, at about 14.3 Hz measured.
+  - Side-by-side stereo MP4s exist for some labs only.
+  - Intrinsics for the left lens are in KarlP `intrinsics.json` (126 MB).
+- **Candidate episodes** (success folder, GT calibration with IoU ≥ 0.85, single rigid object, "put X on Y"; clutter not checked by eye):
+  - GuptaLab 2023-05-19 10:59:41 ("orange block on green block"; stereo)
+  - PennPAL 2023-04-29 18:21:36 ("tape on the plate"; stereo)
+  - RAIL 2023-06-29 13:57:05 ("carrot on the silver pot")
+  - WEIRD 2023-12-06 18:41:15 ("blue cup on the napkin")
+  - TRI 2024-01-10 16:03:57 ("bottle on the rack")
+- **Robot:** DROID uses a Panda with a Robotiq 2F-85. robosuite (already installed) ships both a Panda and a `Robotiq85Gripper`, which would avoid a download.
+- **SceneRig's criterion** (App. C.4–C.5) is a centroid-in-container predicate, so "put X on plate/pot" episodes fit it directly.
+- **Important for the comparison:** SceneRig's 20/25 vs 9/25 was **not on DROID**. It was on the authors' own bimanual robot in Isaac Sim, so any DROID numbers we produce are our adaptation and not directly comparable with theirs.
 
 ## 7. Real2Gym (bonus): feasibility check only
 
@@ -214,13 +235,31 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 | Method | Scene | Stage | Wall time | GPU min | Peak VRAM | API calls | Tokens | USD | Failures | Source |
 |---|---|---|---|---|---|---|---|---|---|---|
 | SimFoundry (GDINO + SAM 2.1 stand-in) | EPIC 1096 | stages 3–14, Nov 6 run (not re-run) | see `runs/a-recon-sam2gdino/stages.tsv` | — | whole-card peak 24,053 MiB incl. other users | 25 Gemini | 71,300 in / 16,750 out / 18,176 thinking | ≈2.13 (estimate from logged tokens at published prices) | 2 OOM (stage 5, 7) | `runs/a-recon-sam2gdino/gemini_ledger.jsonl`, Nov 6 report |
-| SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | TBD | 0 (CPU; EGL render only) | — | 0 | 0 | 0 | 0 | `runs/r1-simfoundry-mjcf/` |
+| SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
+| SimFoundry, real SAM 3 | EPIC 1096 | stages 3–12 | see `runs/a-recon-sam3/stages.tsv` | | | | | | | running |
+| SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
+| Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7, §7b) | — |
 
-"Paper says" column: to be filled from each paper.
+**Paper says** (not our measurements):
+
+| Method | Figure | Source |
+|---|---|---|
+| SceneRig | $4.22 per scene with Claude Opus 5, $6.24 with GPT-6 Astra | SceneRig paper, App. D |
+| SceneRig | ~150 GB disk to install | SceneRig `README.md:32` |
+| Real2Gym | no cost, GPU or runtime figure for scene construction | paper; repo `getting-started.md` ("No fixed hardware/runtime claim") |
+| SimFoundry | not looked up this weekend | — |
 
 ## Not run
+- **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
+- **Task 5 DROID replay:** not run; groundwork in §5. Reasons: time, and an unresolved spend question (SimFoundry costs about $2 of Gemini per scene).
+- **Depth-fitted counter and wall for SimFoundry:** planned as the "other video-to-mesh route" so the board has a wall to lean on; not started.
+- **Protocol funnel counters (§9):** not computed for these runs.
 - Task 7 Real2Gym: OpenAI/Codex account required, no license, no released scenes (§7).
 - Task 2 grasp: the board did not stay put (19.8 cm after 2 s), per the brief's condition.
 
 ## Open questions for Mellon
+- **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry 0.59 at the reconstructed pose, 0.45 after settling) plus settle displacement (5/6 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
+- **Is the environment (counter extent, walls) required for the next milestone?** The board leans on a wall in the frame. Without a wall collider it falls flat in every variant, including after swapping in an unscaled RoboCasa board, so the "grasp the handled object" test can't even start.
+- **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
+- **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
 - If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)

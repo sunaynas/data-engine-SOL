@@ -2,14 +2,15 @@
 # Task A: run SimFoundry stages one at a time with the SAM3 stand-in; per stage: rc, wall time, peak whole-GPU memory,
 # new output files. Whole-GPU memory includes other users' jobs: the baseline at stage start is logged next to the peak.
 # Usage: a_recon_stages.sh <run_dir> "<stage ids>" [hydra overrides...]
+# Env: SCENE (default clip_A_task), SEGMENTER=sam3 to use real SAM 3 instead of the Grounding DINO + SAM 2.1 stand-in.
 set -uo pipefail
 RUN=$(realpath "$1"); STAGES=$2; shift 2
-SCENE=clip_A_task
+SCENE=${SCENE:-clip_A_task}
 REPO=~/vla-recon/repos/SimFoundry
 VIDEO=~/vla-recon/results/2026-10-22/clips/clip_A_task.mp4
 mkdir -p "$RUN/stage_logs"
 export PATH=~/miniforge3/bin:$PATH MAMBA_ROOT_PREFIX=~/miniforge3 OMNIGIBSON_HEADLESS=1 OMNI_KIT_ACCEPT_EULA=YES
-export SIMFOUNDRY_SEGMENTER=gdino_sam2 SIMFOUNDRY_GDINO_BOX_THRESHOLD=0.3
+if [[ "${SEGMENTER:-gdino_sam2}" == sam3 ]]; then unset SIMFOUNDRY_SEGMENTER; else export SIMFOUNDRY_SEGMENTER=gdino_sam2 SIMFOUNDRY_GDINO_BOX_THRESHOLD=0.3; fi
 export SIMFOUNDRY_SPEND_LEDGER="$RUN/gemini_ledger.jsonl" SIMFOUNDRY_SPEND_CAP_USD=${SPEND_CAP:-3.00}
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export CACHE_MODE=1 SIMFOUNDRY_MODEL_CACHE_DIR="$RUN/gemini_cache"
