@@ -1,4 +1,4 @@
-"""Print the markdown tables for reports/2026-11-23/report.md from run files (stdlib only)."""
+"""Print the markdown tables for results/2026-11-23/report.md from run files (stdlib only)."""
 import json
 import sys
 from pathlib import Path

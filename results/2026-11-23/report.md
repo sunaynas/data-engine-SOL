@@ -1,7 +1,7 @@
 # Reconstruction for the Nov 23 meeting: SimFoundry in MuJoCo, SceneRig, DROID replay
 
 Status as of **2026-11-22 (Sun) night, after the DROID replay**. Living document: the status table is kept current.
-Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Every number below names the file it comes from.
+Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Every number below names the file it comes from; each section gives its command and git SHA.
 Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday; **398 GB free on Sunday evening** after space was freed elsewhere on the machine (not by us).
 
 ## Status
@@ -10,15 +10,17 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 |---|---|---|---|
 | 0 | Take stock | done | this table. No Nov 13 report exists anywhere (searched `~/vla-project`, `~/vla-recon`, this repo); no commits in any repo between Nov 6 and today. |
 | 1 | SimFoundry objects → MuJoCo, settle | **done** | `runs/r1-simfoundry-mjcf/` |
+| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
+| 2b | Environment in MuJoCo (counter, shelf, wall, floor fitted to depth, trimmed to SAM 3 masks) | **done.** Board 18.9 → 7.9 cm, but still 5/6 (stand-in) and 4/4 (SAM 3) move; every mover starts inside a wall, counter or other object | §2b, `runs/r3-env/` |
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
-| 5 | DROID open-loop replay | **0/2 plain, 1/2 with a grasp assist.** With SimFoundry's monocular depth, alignment fails (objects 1.3–1.45× too far). With stereo depth + per-object snap (PennPAL, §5c), the scene lines up with the real robot; plain replay still fails (the sim gripper drops the tape); with the grasp assist, **PennPAL succeeds**. RAIL stereo needs the ZED SDK (sudo) | §5, §5c, `runs/d1-*`, `runs/d1w-*` |
-| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
+| 5 | DROID open-loop replay | **0/2 plain, 1/2 with a grasp assist.** With SimFoundry's monocular depth, alignment fails (objects 1.3–1.45× too far). With stereo depth + per-object snap (PennPAL, 5b–5c), the scene lines up with the real robot; plain replay still fails (the sim gripper drops the tape); with the grasp assist, **PennPAL succeeds**. RAIL stereo needs the ZED SDK (sudo) | §5, `runs/d1-*`, `runs/d1w-*` |
 | 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
 | 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
-| 2b | Environment in MuJoCo (counter, shelf, wall, floor fitted to depth, trimmed to SAM 3 masks) | **done.** Board 18.9 → 7.9 cm, but still 5/6 (stand-in) and 4/4 (SAM 3) move; every mover starts inside a wall, counter or other object | §2b, `runs/r3-env/` |
+
+**Data:** every `runs/...` path below is also copied, as of Sunday night, under `data/runs/...` in this folder (`data/README.md`).
 
 ## Machine state found at the start (affects everything below)
 - **The sim env `ie` had been deleted** (`~/miniconda3/envs/` was empty). Rebuilt with `bash env/install.sh` (log `logs/ie-rebuild-2026-11-21.log`). robosuite `5ce6643f`, robocasa `4f8a2980`, mujoco 3.3.1, numpy 2.2.5 match the pins. Unpinned deps drifted slightly (e.g. opencv-python 5.0.0.93 → 5.1.0.95, pillow 12.3.0 → 13.0.0). The script's last step (`setup_macros`) stops at an interactive prompt because `macros_private.py` already exists; harmless. Added `imageio-ffmpeg` for mp4 writing.
@@ -78,7 +80,7 @@ Variants (`probes/r1_settle.py`):
 
 Figures: `figures/t1_settle_input_view.jpg` (real frame | reconstructed pose | after 2 s, for each variant, from the input camera), `figures/t1_settle_oblique.jpg`. Videos: `videos/t1_settle_raw_input.mp4`, `videos/t1_settle_raw_oblique.mp4`, `videos/t1_settle_fix_oblique.mp4`.
 
-Commands (ie env, git `1bfca44`):
+**Command and git SHA:** `data-engine-SOL` @ `1bfca44` (ie env).
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r1_build_mjcf.py --scene-dir ~/vla-recon/repos/SimFoundry/Data/clip_A_task --labels '{"iter_0":"colander+spatula","iter_1":"wok","iter_2":"frying pan (likely invented)","iter_3":"dish rack","iter_4":"cutting board","iter_5":"rice cooker"}' --out runs/r1-simfoundry-mjcf
 ```
@@ -89,6 +91,29 @@ Commands (ie env, git `1bfca44`):
 ~/miniconda3/envs/ie/bin/python probes/r1_robocasa_sizes.py --categories cutting_board pan saucepan pot dish_rack colander rice_cooker spatula --out runs/r1-simfoundry-mjcf/robocasa_sizes.json
 ```
 Labels are from the Nov 6 report (iter_0 is the colander + spatula mesh SimFoundry labelled "wok"; iter_2 is the "frying pan" that is probably invented by Gemini's erase step).
+
+### 1b. Re-run with real SAM 3 (gated access granted during the weekend)
+
+SimFoundry stages 3–12 re-run on the same frame with real SAM 3 instead of the Grounding DINO + SAM 2.1 stand-in, then converted and settled exactly as above. The first attempt ran out of GPU memory at stage 5 when another user's 10.8 GB job started on the shared card; it was resumed at stage 5 once the card was free.
+- **Objects:** 4, labels correct by eye: colander + spatula, dish rack, cutting board, rice cooker. The wok is missed, and nothing is invented.
+- **Raw 2 s settle:** **4/4** move > 2 cm (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm). File: `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`.
+- Mask IoU: §4. Stage times and spend: §6.
+
+**Command and git SHA** (SimFoundry checkout @ `8aef5cb` (our local patches on upstream `9e34ebe`); `facebook/sam3` @ `3c879f39`): `data-engine-SOL` @ `af7c6c3 (runner), 5c9dd3a (MuJoCo/IoU)`.
+```bash
+SCENE=clip_A_task_sam3 SEGMENTER=sam3 SPEND_CAP=3.00 bash probes/a_recon_stages.sh runs/a-recon-sam3 "3 4 5 6 7 8 10 11 12" s3_ground.img_idx=2 s3_ground.floor_threshold=0.3 's3_ground.floor_categories=[counter]' s5_scene.end_iter=6 s5_scene.boundary_proportion=null "s5_scene.force_categories=[spatula,colander,wok,dish rack,cutting board,rice cooker]"
+```
+```bash
+# resumed after the stage-5 OOM with the same arguments and stages "5 6 7 8 10 11 12"
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r1_build_mjcf.py --scene-dir ~/vla-recon/repos/SimFoundry/Data/clip_A_task_sam3 --labels '{"iter_0":"colander+spatula","iter_1":"dish rack","iter_2":"cutting board","iter_3":"rice cooker"}' --out runs/r1-simfoundry-sam3-mjcf
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r1_settle.py --run runs/r1-simfoundry-sam3-mjcf --variants raw
+```
+
+**Videos:** `videos/t1b_settle_sam3_raw_oblique.mp4`.
 
 ## 2. Swap the handled object for a RoboCasa asset (CPU)
 
@@ -111,12 +136,13 @@ File: `runs/r2-swap-board/swap.json`
 **Result:** the board starts leaning at 68.5° from flat, exactly where the reconstruction has it, and **falls flat within 2 s** (19.8 cm, 69°), just like the reconstructed board in Task 1. The cause is the missing wall, not the swap. **The brief's condition ("if it stays put") is not met, so the scripted grasp was not run.** Placing the board flat by hand would test the grasp, but not on a reconstructed scene. Once Task 3 provides a wall collider, re-running this swap in the SceneRig scene is the meaningful version.
 
 Figure: `figures/t2_board_swap.jpg`. Video: `videos/t2_board_swap_oblique.mp4`.
+
+**Command and git SHA:** `data-engine-SOL` @ `1bfca44`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r2_swap.py --run runs/r1-simfoundry-mjcf --iter iter_4 --category cutting_board --model cutting_board_12 --out runs/r2-swap-board
 ```
 
 ## 2b. The environment in MuJoCo: counter, shelf, wall and floor from frame-1096 depth (added Sunday night)
-
 This is our stand-in for SceneRig's support surfaces: planes fitted to the depth we already have, trimmed to SAM 3 masks and added as static boxes. There is no background mesh, because MuJoCo collides a mesh as its convex hull, so one kitchen mesh would act as a solid block.
 
 **Masks:** real SAM 3 on frame 1096 (`probes/r3_env_masks.py`, `runs/r3-env/env_masks_overlay.png`, checked by eye).
@@ -158,6 +184,18 @@ Files: `runs/r3-env/<scene>/raw/settle.json`, `causes.json` (`probes/r3_causes.p
 
 ![Settle with the fitted environment. Top left: §1 plane-only scene after 2 s. Top right: with environment, before. Bottom left: with environment, after 2 s. Bottom right: oblique view, after.](figures/t1b_settle_with_environment.jpg)
 
+**Command and git SHA**: `data-engine-SOL` @ `8ec1cd5`.
+```bash
+cd ~/vla-recon/repos/SimFoundry && ~/miniforge3/envs/simfoundry/bin/python ~/Desktop/data-engine-SOL/probes/r3_env_masks.py --frame Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --out ~/Desktop/data-engine-SOL/runs/r3-env
+```
+```bash
+for b in r1-simfoundry-mjcf r1-simfoundry-sam3-mjcf; do ~/miniconda3/envs/ie/bin/python probes/r3_env_fit.py --base-run runs/$b --masks runs/r3-env/env_masks.npz --out runs/r3-env/$b; ~/miniconda3/envs/ie/bin/python probes/r1_settle.py --run runs/r3-env/$b --variants raw; ~/miniconda3/envs/ie/bin/python probes/r3_causes.py --run runs/r3-env/$b; done
+```
+
+**Figures:** `figures/t2b_environment_masks.png`, `figures/t2b_environment_fit_topdown.png`, `figures/t1b_settle_with_environment.jpg`.
+
+**Videos:** `videos/t2b_settle_environment_input.mp4`, `videos/t2b_settle_environment_oblique.mp4`.
+
 ## 3. SceneRig on frame 1096: blocked before install
 
 Nothing was installed or run. The repo (github.com/Red-Fairy/SceneRig, read at HEAD on 2026-11-21) needs, before it can process a single image:
@@ -168,6 +206,8 @@ Nothing was installed or run. The repo (github.com/Red-Fairy/SceneRig, read at H
 - **Output:** USD, `.blend`, and a GLB per object. **No MJCF or URDF writer.** Support surfaces become static triangle-mesh colliders in USD (`isaac_add_physics.py:14`).
 - **Its trajectory replay is not on DROID.** The paper's 20/25 (SceneRig) vs 9/25 (SimFoundry) comes from 25 teleop demos on the authors' own calibrated bimanual robot in Isaac Sim (§5.2; the paper never mentions DROID). The criterion (App. C.4–C.5) is a geometric predicate on final object centroids relative to the container: a rim circle for plates and bowls, a wall circle for cups, the bin's box for bins. A missing required object counts as a failure, and so does a hallucinated object left outside the bin.
 Sources: subagent read of the repo and paper. I re-checked the disk line, the `pose_changes.json` requirement and the absence of DROID in the paper text myself.
+
+**Command and git SHA:** nothing was installed or run. Repos read at HEAD on 2026-11-21 (SceneRig: github.com/Red-Fairy/SceneRig; Real2Gym: `real2gym/Real2Gym` @ `512548cd`, `real2gym/R2G_Agent` @ `c4c904b6`).
 
 ## 4. SceneRig vs SimFoundry on frame 1096
 
@@ -199,7 +239,24 @@ Files: `runs/r4-compare/simfoundry_iou.json`, `runs/r4-compare/simfoundry_sam3_i
 
 **Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry stand-in 5/6 objects move more than 2 cm; real SAM 3 **4/4** (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm; `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`). No object leaves the support (an infinite plane cannot be left). As before, the board leans on a wall in the frame and falls flat without one.
 
-## 5. DROID open-loop replay: 0/2 (added Sunday night)
+**Command and git SHA**: `data-engine-SOL` @ `0c73bcc (reference masks, stand-in IoU), 5c9dd3a (SAM 3 IoU)`.
+```bash
+~/miniforge3/envs/simfoundry/bin/python probes/r4_ref_masks.py --frame ~/vla-recon/repos/SimFoundry/Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --out runs/r4-compare
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r4_iou.py --model runs/r1-simfoundry-mjcf/raw/model.xml --traj runs/r1-simfoundry-mjcf/raw/traj.npz --bodies '{"cutting board":"o4","rice cooker":"o5","wok":"o1","colander":"o0","dish rack":"o3","frying pan (no real object)":"o2"}' --frame ~/vla-recon/repos/SimFoundry/Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --method simfoundry --out runs/r4-compare
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r4_iou.py --model runs/r1-simfoundry-sam3-mjcf/raw/model.xml --traj runs/r1-simfoundry-sam3-mjcf/raw/traj.npz --bodies '{"colander":"o0","dish rack":"o1","cutting board":"o2","rice cooker":"o3"}' --frame ~/vla-recon/repos/SimFoundry/Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --method simfoundry_sam3 --out runs/r4-compare
+```
+
+**Figures:** `figures/t4_reference_masks.png`, `figures/t4_simfoundry_iou_recon.png`, `figures/t4_simfoundry_iou_settled.png`, `figures/t4_simfoundry_sam3_iou.png`.
+
+## 5. DROID open-loop replay
+
+**Bottom line:** plain replay **0/2**. With a grasp assist, **1/2**: PennPAL, and only on the stereo-aligned scene (5b, 5c). Both real episodes succeeded.
+
+### 5a. SimFoundry's own (monocular) depth
 
 **Method: "SimFoundry with substitutions: Qwen3-VL-8B for Gemini text calls; real SAM 3; Gemini 3 Pro Image for object removal/completion".**
 - **Episodes:** RAIL 2023-06-29 13:57:05 (carrot into the silver pot; robot is an FR3, modelled as a Panda) and PennPAL 2023-04-29 18:21:36 (tape roll onto the plate). Both are DROID `success`.
@@ -238,9 +295,42 @@ Files: `runs/d1-<lab>-<scale>[-<grip>]/replay.json`, `replay_real_vs_sim.mp4` (r
 - SAM 3 does not find RAIL's toy carrot as "carrot"; "yellow carrot" works (0.51).
 - On PennPAL, "tape" matched both a white tape scrap on the table and the roll. Stage 5 works on a Gemini-upsampled copy of the frame, took the scrap first, and Gemini completed it into a rock-like object. "roll of tape" fixed it.
 
-**Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. Proposed fixes, in order: metric depth, per-object alignment, a stronger gripper model. The first two were done next (§5c).
+**Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. Proposed fixes, in order: metric depth, per-object alignment, a stronger gripper model. The first two were done next (5b).
 
-## 5c. DROID with stereo depth and per-object alignment (PennPAL; added Sunday night)
+**Command and git SHA** (SimFoundry checkout @ `a0d9752` (Qwen3-VL text backend); episodes downloaded over HTTPS from `gs://gresearch/robotics/droid_raw/1.0.1/`): `data-engine-SOL` @ `27ef202 (runner, d0, d1), 2c9b145 (d1 binary grip)`.
+```bash
+export SIMFOUNDRY_VLM_BACKEND=qwen3vl SIMFOUNDRY_QWEN_MAX_GPU_GIB=14
+```
+```bash
+SCENE=droid_RAIL VIDEO=~/vla-recon/droid/RAIL/first1s_24259877.mp4 SEGMENTER=sam3 SPEND_CAP=1.60 bash probes/a_recon_stages.sh runs/droid-recon-RAIL "1b 2 3 4 5 6 7 8 10 11 12" s3_ground.img_idx=0 s3_ground.floor_threshold=0.3 "s3_ground.floor_categories=[counter,countertop,table]" s5_scene.img_idx=0 s5_scene.end_iter=2 s5_scene.boundary_proportion=null "s5_scene.force_categories=[carrot,pot]"
+```
+```bash
+# redo from stage 5 in droid_RAIL2 (stages 1-4 copied) with "s5_scene.force_categories=[yellow carrot,pot]", SPEND_CAP=1.00, run dir runs/droid-recon-RAIL2
+```
+```bash
+# PennPAL: same, VIDEO=~/vla-recon/droid/PennPAL/first1s_25455306.mp4, "s3_ground.floor_categories=[table]"; redo from stage 5 in droid_PennPAL2 with "s5_scene.force_categories=[roll of tape,plate]" (runs/droid-recon-PennPAL2)
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r1_build_mjcf.py --scene-dir ~/vla-recon/repos/SimFoundry/Data/droid_RAIL2 --img-idx 0 --labels '{"iter_0":"yellow carrot","iter_1":"pot"}' --out runs/d-RAIL-mjcf
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/r1_build_mjcf.py --scene-dir ~/vla-recon/repos/SimFoundry/Data/droid_PennPAL2 --img-idx 0 --labels '{"iter_0":"plate","iter_1":"roll of tape"}' --out runs/d-PennPAL-mjcf
+```
+```bash
+for l in RAIL PennPAL; do ~/miniconda3/envs/ie/bin/python probes/d0_droid_calib_check.py --episode-dir ~/vla-recon/droid/$l --karlp ~/vla-recon/droid/karlp --steps 0,70,110 --out runs/d0-droid-calib; done
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d-RAIL-mjcf/scene_spec.json --episode-dir ~/vla-recon/droid/RAIL --karlp ~/vla-recon/droid/karlp --object o0 --container o1 --scale <none|grasp> --grip <position|binary> --out runs/d1-RAIL-<scale>[-<grip>]
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d-PennPAL-mjcf/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale <none|grasp> --grip <position|binary> --out runs/d1-PennPAL-<scale>-<grip>
+```
+
+**Figures:** `figures/t5_droid_calibration_overlay.png`, `figures/t5_droid_replay_real_vs_sim.jpg`.
+
+**Videos:** `videos/t5_rail_monodepth_onescale_replay.mp4`, `videos/t5_pennpal_monodepth_onescale_replay.mp4`.
+
+### 5b. Stereo depth and per-object alignment (PennPAL)
 
 **Stereo depth** (`probes/d2a_stereo_depth.py`):
 - FoundationStereo, the same checkpoint and settings SimFoundry uses (scale 0.5, 32 iterations), on the side-by-side stereo MP4 of the calibrated camera.
@@ -259,8 +349,8 @@ Files: `runs/d1-<lab>-<scale>[-<grip>]/replay.json`, `replay_real_vs_sim.mp4` (r
 
 | PennPAL tape → plate | Grip site → tape centre at grasp | Tape lifted | Release point → plate centre (xy) | Success |
 |---|---|---|---|---|
-| SimFoundry depth, unscaled (§5) | 20.0 cm | 0 | 13.6 cm | no |
-| one global scale from the grasp (§5) | 12.9 cm | 0.1 cm | 5.2–17.1 cm | no |
+| SimFoundry depth, unscaled (5a) | 20.0 cm | 0 | 13.6 cm | no |
+| one global scale from the grasp (5a) | 12.9 cm | 0.1 cm | 5.2–17.1 cm | no |
 | **stereo + per-object snap, binary grip** | **6.6 cm** (tape radius 5.8 cm: the fingers are on the wall of the roll) | 2.9 cm, then dropped | **6.8 cm** (plate radius 10.6 cm) | no |
 | stereo + per-object snap, position grip | 6.6 cm | 12.6 cm, then ejected (contact blow-up) | 6.8 cm | no |
 
@@ -276,7 +366,28 @@ Files: `runs/d1-PennPAL-stereo-{binary,position}/replay.json`, `replay_real_vs_s
 - **Next:** a force-limited gripper drive and/or a weld-on-contact grasp check. Report success both with and without it, so grasp physics and reconstruction stay separate.
 - **RAIL was not re-run:** its stereo exists only as ZED `.svo` files, which need the ZED SDK (a system install with sudo). Another stereo-MP4 episode (e.g. GuptaLab 2023-05-19) could replace it.
 
-### Grasp assist: separating reconstruction from gripper physics (added late Sunday night)
+**Command and git SHA** (FoundationStereo checkpoint `23-51-11` from SimFoundry `deps/`): `data-engine-SOL` @ `a8b5189 (d2a, d2b, d2c), ec0e5b5 (30 cm table)`.
+```bash
+~/miniforge3/envs/simfoundry/bin/python probes/d2a_stereo_depth.py --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --frames 0,57,70 --out runs/d2-stereo-PennPAL
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d2b_stereo_check.py --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --stereo runs/d2-stereo-PennPAL --frames 57,70
+```
+```bash
+# SAM 3 masks (tape: "roll of tape", plate: "plate", table: "table") on runs/d2-stereo-PennPAL/left_000.png -> runs/d2-stereo-PennPAL/masks.npz (inline script, prompts recorded in masks.json)
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d2c_stereo_spec.py --spec runs/d-PennPAL-mjcf/scene_spec.json --stereo runs/d2-stereo-PennPAL --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --objects '{"o0":"plate","o1":"tape"}' --thick 0.3 --out runs/d2-PennPAL-stereo-spec
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip <binary|position> --out runs/d1-PennPAL-stereo-<grip>
+```
+
+**Figures:** `figures/t5_pennpal_stereo_depth.jpg`, `figures/t5_pennpal_sam3_masks.png`, `figures/t5_droid_pennpal_mono_vs_stereo.jpg`.
+
+**Videos:** `videos/t5_pennpal_stereo_replay.mp4`.
+
+### 5c. Grasp assist: separating reconstruction from gripper physics
 
 **Why:** robosuite's simulated Robotiq can't hold the tape even when the reconstruction is right, so plain replay success mixes two things. The assist takes the gripper physics out:
 - **Engage:** when DROID commands the gripper closed (> 0.5) and fingers on **both** sides touch the object, the object is attached to the hand. Its pose is set from the hand every physics step, and its contacts are off while held.
@@ -304,7 +415,42 @@ Files: `runs/d1w-*/replay.json` (assisted), `runs/d1-PennPAL-stereo-*` (unassist
 - **Unassisted, still 0/2:** that is the gripper-physics gap.
 - RAIL needs stereo (the ZED SDK) before this test means anything for it.
 
-### DROID groundwork (Saturday, web research; kept for reference)
+**Command and git SHA**: `data-engine-SOL` @ `ec0e5b5`.
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py <same arguments as in 5a / 5b> --assist weld --out runs/d1w-<episode>-<scene>-<grip>
+```
+
+**Figures:** `figures/t5_droid_pennpal_assist_success.jpg`.
+
+**Videos:** `videos/t5_pennpal_stereo_assist_replay_SUCCESS.mp4`, `videos/t5_rail_monodepth_onescale_assist_replay.mp4`.
+
+### 5d. Open-weights substitute for SimFoundry's Gemini text calls (used in 5a)
+
+**What costs money in SimFoundry** (Gemini ledgers): stand-in run $1.79 image editing + $0.34 text; SAM 3 run $1.24 image + $0.36 text (`runs/a-recon-sam2gdino/gemini_ledger.jsonl`, `runs/a-recon-sam3/gemini_ledger.jsonl`). Image editing is object removal in stage 5 and object completion in stage 6.
+
+**Text calls → Qwen3-VL-8B (done, tested).** It is an opt-in switch in SimFoundry's Gemini wrapper (`SIMFOUNDRY_VLM_BACKEND=qwen3vl`; local commit `414f7bb` in the SimFoundry checkout). Callers are unchanged, and image-output calls still go to Gemini. Test (`probes/q1_qwen_vs_gemini.py`): the SAM 3 run's 8 cached Gemini text calls, same prompts and the same image files (found by sha256), replayed through the patched code path:
+
+| Call | Gemini 3.1 Pro | Qwen3-VL-8B |
+|---|---|---|
+| mass, friction: colander | 0.40 kg, 0.5 | 0.45 kg, 0.3 |
+| mass, friction: cutting board | 0.44 kg, 0.5 | 0.63 kg, 0.5 |
+| mass, friction: rice cooker | 2.0 kg, 0.5 | 1.5 kg, 0.6 |
+| mass, friction: dish rack | 0.8 kg, 0.5 | 0.25 kg, 0.4 |
+| front view: colander | NONE | C |
+| front view: cutting board | NONE | E |
+| front view: dish rack | G | C |
+| front view: rice cooker | C | C |
+
+8/8 calls answered in a parseable format, 1/8 identical, 0.3–3.4 s per call, 17.2 GB peak GPU. Masses are the right order of magnitude, except the rack (3× lighter). Front picks look like guesses: Qwen answers with 2 tokens and no reasoning, never says NONE, and says "C" 3/4 times. File: `runs/q1-qwen-vs-gemini/qwen_vs_gemini.json`.
+
+**Image editing → no open option without a license decision.** SimFoundry's only non-Gemini, non-OpenAI option is FLUX.1-Kontext-dev (`flux`, CPU offload supported), which is gated under a non-commercial license. With Qwen for text and Gemini for images, a scene still costs ≈ $1.24–1.79.
+
+**Command and git SHA** (SimFoundry checkout @ `414f7bb`; `Qwen/Qwen3-VL-8B-Instruct` @ `0c351dd`): `data-engine-SOL` @ `56eb5d8`.
+```bash
+cd ~/vla-recon/repos/SimFoundry && ~/miniforge3/envs/simfoundry/bin/python ~/Desktop/data-engine-SOL/probes/q1_qwen_vs_gemini.py --gemini-cache ~/Desktop/data-engine-SOL/runs/a-recon-sam3/gemini_cache/gemini --scene-dir Data/clip_A_task_sam3 --out ~/Desktop/data-engine-SOL/runs/q1-qwen-vs-gemini
+```
+
+### 5e. DROID groundwork (Saturday, web research; kept for reference)
 
 What was established before the run. This is subagent web research; the file facts below were since confirmed by the download, except where noted.
 - **"DROID-D" was not found.** A web search for it returned only the DROID paper, the KarlP/droid annotations and third-party calibration papers. Maybe Mellon means something else by the name (open question).
@@ -327,26 +473,27 @@ What was established before the run. This is subagent web research; the file fac
 - **SceneRig's criterion** (App. C.4–C.5) is a centroid-in-container predicate, so "put X on plate/pot" episodes fit it directly.
 - **Important for the comparison:** SceneRig's 20/25 vs 9/25 was **not on DROID**. It was on the authors' own bimanual robot in Isaac Sim, so any DROID numbers we produce are our adaptation and not directly comparable with theirs.
 
-## 5b. Open-weights substitute for SimFoundry's Gemini calls (toward a cheap DROID run)
+## 6. Cost and compute
 
-**What costs money in SimFoundry** (Gemini ledgers): stand-in run $1.79 image editing + $0.34 text; SAM 3 run $1.24 image + $0.36 text (`runs/a-recon-sam2gdino/gemini_ledger.jsonl`, `runs/a-recon-sam3/gemini_ledger.jsonl`). Image editing is object removal in stage 5 and object completion in stage 6.
+| Method | Scene | Stage | Wall time | GPU min | Peak VRAM | API calls | Tokens | USD | Failures | Source |
+|---|---|---|---|---|---|---|---|---|---|---|
+| SimFoundry (GDINO + SAM 2.1 stand-in) | EPIC 1096 | stages 3–14, Nov 6 run (not re-run) | see `runs/a-recon-sam2gdino/stages.tsv` | — | whole-card peak 24,053 MiB incl. other users | 25 Gemini | 71,300 in / 16,750 out / 18,176 thinking | ≈2.13 (estimate from logged tokens at published prices) | 2 OOM (stage 5, 7) | `runs/a-recon-sam2gdino/gemini_ledger.jsonl`, Nov 6 report |
+| SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
+| SimFoundry, real SAM 3 | EPIC 1096 | stages 3–8, 10–12 | 3: 12 s, 4: 3 s, 5: 79 s, 6: 85 s, 7: 275 s, 8: 176 s, 10: 4 s, 11: 176 s, 12: 5 s (≈14 min total, excluding the failed attempt) | ≈9 (stages 3, 5, 7, 8) | 18,807 MiB whole-card (stage 7; card otherwise empty) | 17 Gemini (9 image, 8 text), incl. 1 in the failed attempt | 47,606 in / 11,624 out / 23,321 thinking / 10,080 image out | **1.60** (image 1.24, text 0.36; estimate from logged tokens) | first attempt: stage 5 OOM (another user's 10.8 GB job); resumed, then 0 | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
+| SimFoundry SAM 3 → MuJoCo | EPIC 1096 | conversion + raw settle + IoU | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 0 | `runs/r1-simfoundry-sam3-mjcf/` |
+| SimFoundry for DROID (Qwen3-VL text + Gemini images, real SAM 3) | DROID RAIL, PennPAL frame 0 | 4 runs, stages 1b–12 (2 redos from stage 5) | 270 / 665 / 599 / 358 s | ≤ 32 (total stage time, 1,892 s; not split by GPU use) | 18,245 MiB whole-card (card otherwise empty) | 18 Gemini image + 14 Qwen3-VL text (local) | not summed | **2.49** (Gemini images; Qwen $0) | 2 wrong-object segmentations, redone | `runs/droid-recon-*/stages.tsv`, `gemini_ledger.jsonl` |
+| DROID replay (this work) | RAIL, PennPAL | calibration overlay + 6 replays | not timed | 0 (CPU physics; EGL render) | not measured | 0 | 0 | 0 | 0 | `runs/d0-droid-calib/`, `runs/d1-*` |
+| SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
+| Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7) | — |
 
-**Text calls → Qwen3-VL-8B (done, tested).** It is an opt-in switch in SimFoundry's Gemini wrapper (`SIMFOUNDRY_VLM_BACKEND=qwen3vl`; local commit `414f7bb` in the SimFoundry checkout). Callers are unchanged, and image-output calls still go to Gemini. Test (`probes/q1_qwen_vs_gemini.py`): the SAM 3 run's 8 cached Gemini text calls, same prompts and the same image files (found by sha256), replayed through the patched code path:
+**Paper says** (not our measurements):
 
-| Call | Gemini 3.1 Pro | Qwen3-VL-8B |
+| Method | Figure | Source |
 |---|---|---|
-| mass, friction: colander | 0.40 kg, 0.5 | 0.45 kg, 0.3 |
-| mass, friction: cutting board | 0.44 kg, 0.5 | 0.63 kg, 0.5 |
-| mass, friction: rice cooker | 2.0 kg, 0.5 | 1.5 kg, 0.6 |
-| mass, friction: dish rack | 0.8 kg, 0.5 | 0.25 kg, 0.4 |
-| front view: colander | NONE | C |
-| front view: cutting board | NONE | E |
-| front view: dish rack | G | C |
-| front view: rice cooker | C | C |
-
-8/8 calls answered in a parseable format, 1/8 identical, 0.3–3.4 s per call, 17.2 GB peak GPU. Masses are the right order of magnitude, except the rack (3× lighter). Front picks look like guesses: Qwen answers with 2 tokens and no reasoning, never says NONE, and says "C" 3/4 times. File: `runs/q1-qwen-vs-gemini/qwen_vs_gemini.json`.
-
-**Image editing → no open option without a license decision.** SimFoundry's only non-Gemini, non-OpenAI option is FLUX.1-Kontext-dev (`flux`, CPU offload supported), which is gated under a non-commercial license. With Qwen for text and Gemini for images, a scene still costs ≈ $1.24–1.79.
+| SceneRig | $4.22 per scene with Claude Opus 5, $6.24 with GPT-6 Astra | SceneRig paper, App. D |
+| SceneRig | ~150 GB disk to install | SceneRig `README.md:32` |
+| Real2Gym | no cost, GPU or runtime figure for scene construction | paper; repo `getting-started.md` ("No fixed hardware/runtime claim") |
+| SimFoundry | not looked up this weekend | — |
 
 ## 7. Real2Gym (bonus): feasibility check only
 
@@ -365,7 +512,9 @@ Paper: "Real2Gym: Building Gyms from Videos, Bringing Skills to Robots", arXiv 2
 **Decision: not run.** Blockers on this box: no OpenAI key or Codex CLI (a new paid key needs your OK), no license (reuse rights are a question for Mellon). (Gated SAM 3 and disk were also blockers on Saturday; as of Sunday night SAM 3 access is granted and 378 GB is free.) Because its success number is LLM-judged, it is **not comparable** to SceneRig's physics replay criterion even if it ran. What we could use without running it: the no-teleport, staged-contact physics gate, as a design reference.
 Subagent research, with the two decisive claims (no license; `codex exec`) re-checked by me. Paper text copy: scratchpad `r2g.txt` (not kept in the report folder).
 
-## 7b. Real2Gym as a SceneRig fallback
+**Command and git SHA:** nothing was installed or run. Repos read at HEAD on 2026-11-21 (SceneRig: github.com/Red-Fairy/SceneRig; Real2Gym: `real2gym/Real2Gym` @ `512548cd`, `real2gym/R2G_Agent` @ `c4c904b6`).
+
+### 7b. Real2Gym as a SceneRig fallback
 
 Checked on 2026-11-21 with no installs and no model downloads. The project page real2gym.github.io links the official repos `real2gym/Real2Gym` (HEAD `512548cd`, 39 MB shallow clone: an agent skill, prompt and docs, partly in Chinese) and `real2gym/R2G_Agent` (HEAD `c4c904b6`, 3.8 MB: the agent runtime). Both were shallow-cloned to a scratch folder and read, not run. Paper: arXiv 2609.37089 v1.
 
@@ -404,28 +553,6 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **No license.**
 - **No version-matched MJCF** to confirm it loads in mujoco 3.3.1.
 
-## 6. Cost and compute
-
-| Method | Scene | Stage | Wall time | GPU min | Peak VRAM | API calls | Tokens | USD | Failures | Source |
-|---|---|---|---|---|---|---|---|---|---|---|
-| SimFoundry (GDINO + SAM 2.1 stand-in) | EPIC 1096 | stages 3–14, Nov 6 run (not re-run) | see `runs/a-recon-sam2gdino/stages.tsv` | — | whole-card peak 24,053 MiB incl. other users | 25 Gemini | 71,300 in / 16,750 out / 18,176 thinking | ≈2.13 (estimate from logged tokens at published prices) | 2 OOM (stage 5, 7) | `runs/a-recon-sam2gdino/gemini_ledger.jsonl`, Nov 6 report |
-| SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
-| SimFoundry, real SAM 3 | EPIC 1096 | stages 3–8, 10–12 | 3: 12 s, 4: 3 s, 5: 79 s, 6: 85 s, 7: 275 s, 8: 176 s, 10: 4 s, 11: 176 s, 12: 5 s (≈14 min total, excluding the failed attempt) | ≈9 (stages 3, 5, 7, 8) | 18,807 MiB whole-card (stage 7; card otherwise empty) | 17 Gemini (9 image, 8 text), incl. 1 in the failed attempt | 47,606 in / 11,624 out / 23,321 thinking / 10,080 image out | **1.60** (image 1.24, text 0.36; estimate from logged tokens) | first attempt: stage 5 OOM (another user's 10.8 GB job); resumed, then 0 | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
-| SimFoundry SAM 3 → MuJoCo | EPIC 1096 | conversion + raw settle + IoU | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 0 | `runs/r1-simfoundry-sam3-mjcf/` |
-| SimFoundry for DROID (Qwen3-VL text + Gemini images, real SAM 3) | DROID RAIL, PennPAL frame 0 | 4 runs, stages 1b–12 (2 redos from stage 5) | 270 / 665 / 599 / 358 s | ≤ 32 (total stage time, 1,892 s; not split by GPU use) | 18,245 MiB whole-card (card otherwise empty) | 18 Gemini image + 14 Qwen3-VL text (local) | not summed | **2.49** (Gemini images; Qwen $0) | 2 wrong-object segmentations, redone | `runs/droid-recon-*/stages.tsv`, `gemini_ledger.jsonl` |
-| DROID replay (this work) | RAIL, PennPAL | calibration overlay + 6 replays | not timed | 0 (CPU physics; EGL render) | not measured | 0 | 0 | 0 | 0 | `runs/d0-droid-calib/`, `runs/d1-*` |
-| SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
-| Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7, §7b) | — |
-
-**Paper says** (not our measurements):
-
-| Method | Figure | Source |
-|---|---|---|
-| SceneRig | $4.22 per scene with Claude Opus 5, $6.24 with GPT-6 Astra | SceneRig paper, App. D |
-| SceneRig | ~150 GB disk to install | SceneRig `README.md:32` |
-| Real2Gym | no cost, GPU or runtime figure for scene construction | paper; repo `getting-started.md` ("No fixed hardware/runtime claim") |
-| SimFoundry | not looked up this weekend | — |
-
 ## Not run
 - **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
 - **Task 5 DROID, what was not done:** only 2 episodes (WEIRD and TRI dropped); no metric depth from the DROID stereo; no per-object alignment; robosuite's Robotiq gripper not tuned. Image editing still runs on paid Gemini: SimFoundry's only open option is FLUX.1-Kontext-dev (gated, non-commercial license), deferred to next time.
@@ -439,7 +566,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
 - **Is the environment (counter extent, walls) required for the next milestone?** Yes, but it is not enough. With fitted counter, shelf, wall and floor colliders (§2b), the board moves 2.4–4.5× less, but 5/6 and 4/4 objects still move. Each one starts inside the wall, the counter or another object, so the next fix is depth/pose and collision shapes, not more environment.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
-- **DROID replay: report it with and without a grasp assist?** Plain replay is 0/2 because robosuite's Robotiq drops the object even when the scene is right. With a kinematic grasp assist (attach while both fingers touch and the gripper is commanded closed), PennPAL succeeds, but only on the stereo-aligned scene, not on SimFoundry's own depth (§5c). Is "assisted success" an acceptable reconstruction metric, provided the plain number is always shown next to it?
-- **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5b).
+- **DROID replay: report it with and without a grasp assist?** Plain replay is 0/2 because robosuite's Robotiq drops the object even when the scene is right. With a kinematic grasp assist (attach while both fingers touch and the gripper is commanded closed), PennPAL succeeds, but only on the stereo-aligned scene, not on SimFoundry's own depth (§5b–5c). Is "assisted success" an acceptable reconstruction metric, provided the plain number is always shown next to it?
+- **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5d).
 - **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
 - If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)
