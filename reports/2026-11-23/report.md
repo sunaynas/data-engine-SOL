@@ -178,6 +178,27 @@ Nothing was downloaded or replayed. What was established, so the next session ca
 - **SceneRig's criterion** (App. C.4–C.5) is a centroid-in-container predicate, so "put X on plate/pot" episodes fit it directly.
 - **Important for the comparison:** SceneRig's 20/25 vs 9/25 was **not on DROID**. It was on the authors' own bimanual robot in Isaac Sim, so any DROID numbers we produce are our adaptation and not directly comparable with theirs.
 
+## 5b. Open-weights substitute for SimFoundry's Gemini calls (toward a cheap DROID run)
+
+**What costs money in SimFoundry** (Gemini ledgers): stand-in run $1.79 image editing + $0.34 text; SAM 3 run $1.24 image + $0.36 text (`runs/a-recon-sam2gdino/gemini_ledger.jsonl`, `runs/a-recon-sam3/gemini_ledger.jsonl`). Image editing is object removal in stage 5 and object completion in stage 6.
+
+**Text calls → Qwen3-VL-8B (done, tested).** It is an opt-in switch in SimFoundry's Gemini wrapper (`SIMFOUNDRY_VLM_BACKEND=qwen3vl`; local commit `414f7bb` in the SimFoundry checkout). Callers are unchanged, and image-output calls still go to Gemini. Test (`probes/q1_qwen_vs_gemini.py`): the SAM 3 run's 8 cached Gemini text calls, same prompts and the same image files (found by sha256), replayed through the patched code path:
+
+| Call | Gemini 3.1 Pro | Qwen3-VL-8B |
+|---|---|---|
+| mass, friction: colander | 0.40 kg, 0.5 | 0.45 kg, 0.3 |
+| mass, friction: cutting board | 0.44 kg, 0.5 | 0.63 kg, 0.5 |
+| mass, friction: rice cooker | 2.0 kg, 0.5 | 1.5 kg, 0.6 |
+| mass, friction: dish rack | 0.8 kg, 0.5 | 0.25 kg, 0.4 |
+| front view: colander | NONE | C |
+| front view: cutting board | NONE | E |
+| front view: dish rack | G | C |
+| front view: rice cooker | C | C |
+
+8/8 calls answered in a parseable format, 1/8 identical, 0.3–3.4 s per call, 17.2 GB peak GPU. Masses are the right order of magnitude, except the rack (3× lighter). Front picks look like guesses: Qwen answers with 2 tokens and no reasoning, never says NONE, and says "C" 3/4 times. File: `runs/q1-qwen-vs-gemini/qwen_vs_gemini.json`.
+
+**Image editing → no open option without a license decision.** SimFoundry's only non-Gemini, non-OpenAI option is FLUX.1-Kontext-dev (`flux`, CPU offload supported), which is gated under a non-commercial license. With Qwen for text and Gemini for images, a scene still costs ≈ $1.24–1.79.
+
 ## 7. Real2Gym (bonus): feasibility check only
 
 Paper: "Real2Gym: Building Gyms from Videos, Bringing Skills to Robots", arXiv 2609.37089 v1 (2026-09-29). Project page real2gym.github.io links two repos in the `real2gym` GitHub org, both last pushed 2026-09-30, neither a fork.
