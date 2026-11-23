@@ -13,7 +13,7 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
-| 5 | DROID open-loop replay | **run, 0/2 successes** (RAIL carrot→pot, PennPAL tape→plate; both real episodes succeeded). SimFoundry with Qwen3-VL text + Gemini images, KarlP calibration verified by overlay, Panda + Robotiq 2F-85 replay. Failure is scene alignment: SimFoundry's monocular depth puts objects 1.3–1.45× too far, and not by one common scale | §5, `runs/d1-*` |
+| 5 | DROID open-loop replay | **run, 0/2 successes** (RAIL carrot→pot, PennPAL tape→plate; both real episodes succeeded). With SimFoundry's monocular depth the objects are 1.3–1.45× too far, by a different factor per object. **With stereo depth + per-object snap (PennPAL, §5c) the scene lines up**: grasp 6.6 cm from the tape centre (on its wall), release inside the plate; it still fails because the sim gripper drops the tape. RAIL stereo needs the ZED SDK (sudo) | §5, §5c, `runs/d1-*` |
 | 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
 | 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
@@ -238,10 +238,43 @@ Files: `runs/d1-<lab>-<scale>[-<grip>]/replay.json`, `replay_real_vs_sim.mp4` (r
 - SAM 3 does not find RAIL's toy carrot as "carrot"; "yellow carrot" works (0.51).
 - On PennPAL, "tape" matched both a white tape scrap on the table and the roll. Stage 5 works on a Gemini-upsampled copy of the frame, took the scrap first, and Gemini completed it into a rock-like object. "roll of tape" fixed it.
 
-**Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. What would fix it, in order:
-1. **Metric depth.** PennPAL has ZED stereo MP4s, and all episodes have SVO stereo. DROID's depth would replace SimFoundry's monocular estimate.
-2. **Per-object alignment** to that depth.
-3. **A stronger, force-limited gripper model.**
+**Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. Proposed fixes, in order: metric depth, per-object alignment, a stronger gripper model. The first two were done next (§5c).
+
+## 5c. DROID with stereo depth and per-object alignment (PennPAL; added Sunday night)
+
+**Stereo depth** (`probes/d2a_stereo_depth.py`):
+- FoundationStereo, the same checkpoint and settings SimFoundry uses (scale 0.5, 32 iterations), on the side-by-side stereo MP4 of the calibrated camera.
+- The plain MP4 that SimFoundry and KarlP use is the left lens (mean pixel difference 1.5 vs 38.9 for the right).
+- Baseline 0.12 m (ZED 2 spec).
+- **Check against the robot** (`probes/d2b_stereo_check.py`): on the robot's own pixels (16k px at steps 57 and 70), stereo depth / rendered robot depth = **1.044 and 1.046** (median), 1.6 cm at 0.36 m. The monocular estimate was off by 33–45%.
+- Files: `runs/d2-stereo-PennPAL/stereo.json`, `stereo_check.json`.
+
+**Per-object snap** (`probes/d2c_stereo_spec.py`):
+- SAM 3 masks of tape, plate and table on the left frame.
+- Each SimFoundry mesh keeps its shape but gets **its own scale and position** from ICP (scale + translation) against its stereo points: plate **0.86** (21 cm, residual 5.5 mm), tape **0.89** (11.7 × 5.1 cm, residual 2 mm).
+- Table plane from stereo in the robot base frame: 4 cm below the base, 1.6° tilt, RMS 0.6 mm. SimFoundry's "up" was 11° off it, so objects were re-levelled.
+- The plate started 8 mm into the table and was lifted onto it (recorded).
+- The scene is built directly in the robot base frame.
+- File: `runs/d2-PennPAL-stereo-spec/stereo_fit.json`.
+
+| PennPAL tape → plate | Grip site → tape centre at grasp | Tape lifted | Release point → plate centre (xy) | Success |
+|---|---|---|---|---|
+| SimFoundry depth, unscaled (§5) | 20.0 cm | 0 | 13.6 cm | no |
+| one global scale from the grasp (§5) | 12.9 cm | 0.1 cm | 5.2–17.1 cm | no |
+| **stereo + per-object snap, binary grip** | **6.6 cm** (tape radius 5.8 cm: the fingers are on the wall of the roll) | 2.9 cm, then dropped | **6.8 cm** (plate radius 10.6 cm) | no |
+| stereo + per-object snap, position grip | 6.6 cm | 12.6 cm, then ejected (contact blow-up) | 6.8 cm | no |
+
+Files: `runs/d1-PennPAL-stereo-{binary,position}/replay.json`, `replay_real_vs_sim.mp4`.
+
+![PennPAL, real (left of each pair) vs sim (right). Top: monocular SimFoundry depth with one global scale, steps 0, 57, 110. Bottom: stereo depth with per-object snap, same steps.](figures/t5_droid_pennpal_mono_vs_stereo.jpg)
+
+**Reading:**
+- With metric stereo depth and per-object alignment, **the reconstruction now lines up with the real robot**. The gripper closes on the tape roll's wall, and the recorded release point falls inside the plate.
+- The remaining failure is **holding the object in simulation**, not reconstruction:
+  - Neither the tape's collision hulls nor its parameters explain it. The 20 hulls leave the roll's hole open, the mass is 0.11 kg, and the pads have friction 1.0.
+  - The cause is robosuite's Robotiq 2F-85 model (position actuators, kp 20) closing on a thin wall while the arm is driven kinematically.
+- **Next:** a force-limited gripper drive and/or a weld-on-contact grasp check. Report success both with and without it, so grasp physics and reconstruction stay separate.
+- **RAIL was not re-run:** its stereo exists only as ZED `.svo` files, which need the ZED SDK (a system install with sudo). Another stereo-MP4 episode (e.g. GuptaLab 2023-05-19) could replace it.
 
 ### DROID groundwork (Saturday, web research; kept for reference)
 
@@ -378,7 +411,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
 - **Is the environment (counter extent, walls) required for the next milestone?** Yes, but it is not enough. With fitted counter, shelf, wall and floor colliders (§2b), the board moves 2.4–4.5× less, but 5/6 and 4/4 objects still move. Each one starts inside the wall, the counter or another object, so the next fix is depth/pose and collision shapes, not more environment.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
-- **DROID replay is 0/2, and the failure is scene alignment, not the robot.** SimFoundry's monocular depth puts objects 1.3–1.45× too far, by a different factor per object. Should the next step use DROID's stereo depth (ZED SVO / stereo MP4) for the scene, so that replay tests reconstruction rather than depth estimation?
+- **DROID replay: reconstruction vs grasp physics.** With SimFoundry's monocular depth, the replay failed on alignment (objects 1.3–1.45× too far). With stereo depth and a per-object snap, PennPAL lines up with the real robot, and the failure moves to the sim gripper dropping the object (§5c). Should success be scored with a grasp-assist (e.g. weld on contact), so the metric measures reconstruction and not robosuite's Robotiq model?
 - **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5b).
 - **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
 - If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)
