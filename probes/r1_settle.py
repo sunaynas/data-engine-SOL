@@ -63,7 +63,8 @@ def build_xml(spec, W, H, marker=None):
         if o.get("texture"):
             a.append(f'<texture name="t{i}" type="2d" file="{o["texture"]}"/>')
             a.append(f'<material name="m{i}" texture="t{i}"/>')
-        a.append(f'<mesh name="v{i}" file="{o["visual"]}"/>')
+        vs = o.get("visual_scale", 1.0)  # set only by a world rescale (probes/d1_droid_replay.py); default unchanged
+        a.append(f'<mesh name="v{i}" file="{o["visual"]}"' + (f' scale="{vs} {vs} {vs}"' if vs != 1.0 else "") + "/>")
         for j, h in enumerate(o["hulls"]):
             a.append(f'<mesh name="h{i}_{j}" file="{h["file"]}" scale="{" ".join(map(str, h["scale"]))}"/>')
         fr = o["friction"]

@@ -1,0 +1,262 @@
+"""D1: open-loop replay of a DROID episode in a SimFoundry scene, scored with SceneRig's centroid-in-container check.
+
+World frame = SimFoundry's world (counter/table plane at z=0, gravity -z). The robot (robosuite Panda + Robotiq85Gripper,
+the DROID hardware) is attached at T_world_base = cam2world_SimFoundry @ inv(cam2base_KarlP): the camera is the one
+shared frame. KarlP: [x y z rx ry rz], Euler "xyz", camera -> base, OpenCV axes (checked by probes/d0_droid_calib_check.py).
+
+Replay: arm joints follow observation/robot_state/joint_positions kinematically (qpos and finite-difference qvel set
+before every physics step, linear interpolation between the 15 Hz samples); the gripper follows
+action/gripper_position (0 open .. 1 closed) through robosuite's position actuators, ctrl = 0.8 * g. Objects move only
+through physics. Before the replay, 1 s settle with the arm held at step 0 and the gripper open.
+
+Success (SceneRig App. C.4-C.5, as adapted here): at the end, the moved object's centre of mass lies inside the
+container's axis-aligned box in xy (collision hulls, world frame, at the end of the replay) and between the container's
+bottom and 5 cm above its top.
+MuJoCo/robosuite only (no trimesh in this process).
+"""
+import os
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+os.environ.setdefault("MUJOCO_EGL_DEVICE_ID", "0")
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import h5py
+import imageio
+import mujoco
+import numpy as np
+from PIL import Image
+from scipy.spatial.transform import Rotation as R
+
+sys.path.insert(0, str(Path(__file__).parent))
+import r1_settle as r1  # noqa: E402
+from d0_droid_calib_check import cam2base_matrix  # noqa: E402
+from robosuite.models.grippers import Robotiq85Gripper  # noqa: E402
+from robosuite.models.robots import Panda  # noqa: E402
+
+HZ = 15.0
+SETTLE_S = 1.0
+GRIP_SCALE = 0.8
+VID_W, VID_H = 640, 360
+
+
+def quat_wxyz(Rm):
+    x, y, z, w = R.from_matrix(Rm).as_quat()
+    return [w, x, y, z]
+
+
+def scale_spec(spec, s):
+    """Scale the whole SimFoundry world by s about the point under the camera on the support plane (Cx, Cy, 0), so the
+    support plane stays at z=0, every object keeps its pixel position in the input camera, and depths scale by s.
+    Meshes and hulls scale by s, mass by s^3, inertia by s^5 (constant density)."""
+    c2w = np.asarray(spec["cam2world"], dtype=float).copy()
+    pivot = np.array([c2w[0, 3], c2w[1, 3], 0.0])
+    out = json.loads(json.dumps(spec))
+    c2w[:3, 3] = pivot + s * (c2w[:3, 3] - pivot)
+    out["cam2world"] = c2w.tolist()
+    for o in out["objects"]:
+        o["init_pos"] = (pivot + s * (np.asarray(o["init_pos"]) - pivot)).tolist()
+        o["inertial_pos"] = (s * np.asarray(o["inertial_pos"])).tolist()
+        o["mass"] = o["mass"] * s ** 3
+        o["diaginertia"] = (np.asarray(o["diaginertia"]) * s ** 5).tolist()
+        o["visual_scale"] = s
+        for h in o["hulls"]:
+            h["scale"] = (np.asarray(h["scale"]) * s).tolist()
+    out["world_scale_applied"] = s
+    return out
+
+
+def grasp_scale(spec, c2b, q_grasp, obj_index):
+    """Scale s that puts the grasped object's centre (pushed along its camera ray) closest to the robot's grip site at
+    the grasp step (least squares along the ray). Uses the demonstration, so it is a calibration, not a prediction."""
+    m, T_wb, _ = build(spec, c2b, [1, 0, 1, 0], 1280, 720)
+    d = mujoco.MjData(m)
+    jn = names(m, mujoco.mjtObj.mjOBJ_JOINT, m.njnt)
+    arm = sorted([j for j, n in enumerate(jn) if "robot0_joint" in n], key=lambda j: int(jn[j].split("joint")[-1]))
+    d.qpos[[m.jnt_qposadr[j] for j in arm]] = q_grasp
+    mujoco.mj_forward(m, d)
+    site = next(i for i, n in enumerate(names(m, mujoco.mjtObj.mjOBJ_SITE, m.nsite)) if n.endswith("grip_site"))
+    w2c = np.linalg.inv(np.asarray(spec["cam2world"]))
+    p_tip = w2c[:3, :3] @ d.site_xpos[site] + w2c[:3, 3]
+    p_obj = w2c[:3, :3] @ np.asarray(spec["objects"][obj_index]["init_pos"]) + w2c[:3, 3]
+    s = float(p_tip @ p_obj / (p_obj @ p_obj))
+    return s, p_tip.tolist(), p_obj.tolist()
+
+
+def build(spec, c2b, K_droid, W_d, H_d):
+    W, H = 448 * r1.UP, 252 * r1.UP
+    parent = mujoco.MjSpec.from_string(r1.build_xml(spec, W, H))
+    c2w = np.asarray(spec["cam2world"])
+    T_wb = c2w @ np.linalg.inv(c2b)
+    robot = Panda()
+    robot.add_gripper(Robotiq85Gripper())
+    child = mujoco.MjSpec.from_string(robot.get_xml())
+    fr = parent.worldbody.add_frame(pos=T_wb[:3, 3], quat=quat_wxyz(T_wb[:3, :3]))
+    fr.attach_body(child.worldbody.first_body(), "r_", "")
+    # DROID camera in world: the SimFoundry input camera pose, with the real (KarlP) intrinsics, for side-by-side video
+    fx, cx, fy, cy = K_droid
+    s = VID_W / W_d
+    cam = parent.worldbody.add_camera(name="droid", pos=c2w[:3, 3], quat=quat_wxyz(c2w[:3, :3] @ np.diag([1.0, -1.0, -1.0])))
+    cam.resolution = [VID_W, VID_H]
+    cam.sensor_size = [VID_W / 1000, VID_H / 1000]
+    cam.focal_pixel = [fx * s, fy * s]
+    cam.principal_pixel = [cx * s - VID_W / 2, VID_H / 2 - cy * s]
+    parent.visual.global_.offwidth = max(W, VID_W)
+    parent.visual.global_.offheight = max(H, VID_H)
+    m = parent.compile()
+    return m, T_wb, parent.to_xml()
+
+
+def names(m, objtype, n):
+    return [mujoco.mj_id2name(m, objtype, i) or "" for i in range(n)]
+
+
+def body_hull_box(m, d, b):
+    """world AABB of a body's collision hull vertices."""
+    pts = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] != b or m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH or m.geom_contype[g] == 0:
+            continue
+        mid = m.geom_dataid[g]
+        v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        pts.append(v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])
+    p = np.concatenate(pts)
+    return p.min(0), p.max(0)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--spec", required=True, type=Path, help="scene_spec.json from r1_build_mjcf.py")
+    ap.add_argument("--episode-dir", required=True, type=Path)
+    ap.add_argument("--karlp", required=True, type=Path)
+    ap.add_argument("--object", required=True, help="body name of the moved object, e.g. o1")
+    ap.add_argument("--container", required=True, help="body name of the container / target, e.g. o0")
+    ap.add_argument("--scale", default="none", help='"none", "grasp" (calibrate from the recorded grasp), or a number')
+    ap.add_argument("--out", required=True, type=Path)
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    spec = json.loads(args.spec.read_text())
+    meta = json.loads(next(args.episode_dir.glob("metadata_*.json")).read_text())
+    uuid = meta["uuid"]
+    ext = json.loads((args.karlp / "cam2base_extrinsics.json").read_text())[uuid]
+    serial = next(k for k in ext if k.isdigit())
+    intr = json.loads((args.karlp / "intrinsics.json").read_text())[uuid][serial]
+    c2b = cam2base_matrix(np.asarray(ext[serial]))
+    f0 = h5py.File(args.episode_dir / "trajectory.h5")
+    g0 = f0["action/gripper_position"][:]
+    scale_info = {"mode": args.scale, "s": 1.0}
+    if args.scale == "grasp":
+        k_g = int(np.argmax(g0 > 0.5))
+        s, p_tip, p_obj = grasp_scale(spec, c2b, f0["observation/robot_state/joint_positions"][k_g], int(args.object[1:]))
+        scale_info.update(s=round(s, 4), grasp_step=k_g, grip_site_cam_m=np.round(p_tip, 4).tolist(),
+                          object_cam_m_unscaled=np.round(p_obj, 4).tolist())
+    elif args.scale != "none":
+        scale_info["s"] = float(args.scale)
+    if scale_info["s"] != 1.0:
+        spec = scale_spec(spec, scale_info["s"])
+    m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"])
+    (args.out / "model.xml").write_text(xml)
+    d = mujoco.MjData(m)
+
+    jn = names(m, mujoco.mjtObj.mjOBJ_JOINT, m.njnt)
+    arm = sorted([j for j, n in enumerate(jn) if "robot0_joint" in n], key=lambda j: int(jn[j].split("joint")[-1]))
+    assert len(arm) == 7, jn
+    qa, va = [m.jnt_qposadr[j] for j in arm], [m.jnt_dofadr[j] for j in arm]
+    an = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
+    grip_act = [i for i, n in enumerate(an) if "finger_1" in n or "finger_2" in n]
+    assert len(grip_act) == 2, an
+    sn = names(m, mujoco.mjtObj.mjOBJ_SITE, m.nsite)
+    grip_site = next(i for i, n in enumerate(sn) if n.endswith("grip_site"))
+    bo = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.object)
+    bc = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.container)
+    hide = [g for g in range(m.ngeom) if m.geom_group[g] == 3]  # collision hulls: not rendered
+
+    f = h5py.File(args.episode_dir / "trajectory.h5")
+    q = f["observation/robot_state/joint_positions"][:]
+    g_cmd = f["action/gripper_position"][:]
+    ee_rec = f["observation/robot_state/cartesian_position"][:, :3]
+    T = len(q)
+    n_sub = int(round(1.0 / HZ / m.opt.timestep))
+
+    reader = imageio.get_reader(args.episode_dir / "recordings/MP4" / f"{serial}.mp4", "ffmpeg")
+    n_frames = reader.count_frames()
+    rend = mujoco.Renderer(m, VID_H, VID_W)
+    vopt = mujoco.MjvOption()
+    vopt.geomgroup[3] = 0
+    vopt.sitegroup[:] = 0  # robosuite's grip-site guide cylinders
+    frames = []
+
+    def set_arm(qk, qd):
+        d.qpos[qa] = qk
+        d.qvel[va] = qd
+
+    def grab(k):
+        rend.update_scene(d, camera="droid", scene_option=vopt)
+        sim = rend.render().copy()
+        real = np.array(Image.fromarray(reader.get_data(min(k, n_frames - 1))).resize((VID_W, VID_H)))
+        frames.append(np.concatenate([real, sim], 1))
+
+    # settle with the arm held at step 0, gripper open
+    set_arm(q[0], np.zeros(7))
+    mujoco.mj_forward(m, d)
+    p_obj0, p_con0 = d.xipos[bo].copy(), d.xipos[bc].copy()
+    for _ in range(int(SETTLE_S / m.opt.timestep)):
+        set_arm(q[0], np.zeros(7))
+        d.ctrl[grip_act] = 0.0
+        mujoco.mj_step(m, d)
+    p_obj1, p_con1 = d.xipos[bo].copy(), d.xipos[bc].copy()
+    grab(0)
+
+    obj_traj, site_traj = [d.xipos[bo].copy()], [d.site_xpos[grip_site].copy()]
+    for k in range(T - 1):
+        qd = (q[k + 1] - q[k]) * HZ
+        for s in range(n_sub):
+            a = (s + 1) / n_sub
+            set_arm(q[k] + a * (q[k + 1] - q[k]), qd)
+            d.ctrl[grip_act] = GRIP_SCALE * float(np.clip(g_cmd[k], 0, 1))
+            mujoco.mj_step(m, d)
+        obj_traj.append(d.xipos[bo].copy())
+        site_traj.append(d.site_xpos[grip_site].copy())
+        grab(k + 1)
+    obj_traj, site_traj = np.array(obj_traj), np.array(site_traj)
+
+    # grasp-time alignment: first step the gripper command passes 0.5
+    k_grasp = int(np.argmax(g_cmd > 0.5)) if (g_cmd > 0.5).any() else None
+    lo, hi = body_hull_box(m, d, bc)
+    c = d.xipos[bo]
+    inside_xy = bool(lo[0] <= c[0] <= hi[0] and lo[1] <= c[1] <= hi[1])
+    inside_z = bool(lo[2] <= c[2] <= hi[2] + 0.05)
+    # sim EE (grip site) vs recorded EE, both in the robot base frame: checks the kinematic replay itself
+    T_bw = np.linalg.inv(T_wb)
+    site_base = site_traj @ T_bw[:3, :3].T + T_bw[:3, 3]
+    res = {
+        "uuid": uuid, "lab": meta["lab"], "robot_serial": meta.get("robot_serial"), "camera": serial,
+        "karlp_quality_iou": ext.get("quality_metric"), "droid_success": meta.get("success"),
+        "scene_spec": str(args.spec), "object": args.object, "container": args.container, "world_scale": scale_info,
+        "T_world_base": T_wb.round(5).tolist(),
+        "base_height_above_support_m": round(float(T_wb[2, 3]), 4),
+        "n_steps": T, "hz": HZ, "substeps": n_sub,
+        "settle_displacement_m": {"object": round(float(np.linalg.norm(p_obj1 - p_obj0)), 4),
+                                  "container": round(float(np.linalg.norm(p_con1 - p_con0)), 4)},
+        "grasp_step": k_grasp,
+        "grasp_site_to_object_com_m": None if k_grasp is None else round(float(np.linalg.norm(site_traj[k_grasp] - obj_traj[k_grasp])), 4),
+        "object_max_lift_m": round(float(obj_traj[:, 2].max() - obj_traj[0, 2]), 4),
+        "object_final_displacement_m": round(float(np.linalg.norm(obj_traj[-1] - obj_traj[0])), 4),
+        "container_box_world_m": [lo.round(4).tolist(), hi.round(4).tolist()],
+        "object_final_com_world_m": c.round(4).tolist(),
+        "centroid_in_container_xy": inside_xy, "centroid_in_container_z": inside_z,
+        "success": inside_xy and inside_z,
+        "recorded_ee_vs_sim_grip_site_mean_m": round(float(np.linalg.norm(site_base - ee_rec, axis=1).mean()), 4),
+    }
+    imageio.mimwrite(args.out / "replay_real_vs_sim.mp4", frames, fps=HZ, macro_block_size=1)
+    for k in (0, k_grasp or 0, T - 1):
+        Image.fromarray(frames[k]).save(args.out / f"frame_{k:03d}.png")
+    np.savez_compressed(args.out / "traj.npz", obj=obj_traj, grip_site=site_traj, q=q, g=g_cmd)
+    (args.out / "replay.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps(res, indent=1))
+
+
+if __name__ == "__main__":
+    main()

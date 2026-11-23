@@ -7,7 +7,7 @@ set -uo pipefail
 RUN=$(realpath "$1"); STAGES=$2; shift 2
 SCENE=${SCENE:-clip_A_task}
 REPO=~/vla-recon/repos/SimFoundry
-VIDEO=~/vla-recon/results/2026-10-22/clips/clip_A_task.mp4
+VIDEO=${VIDEO:-~/vla-recon/results/2026-10-22/clips/clip_A_task.mp4}
 mkdir -p "$RUN/stage_logs"
 export PATH=~/miniforge3/bin:$PATH MAMBA_ROOT_PREFIX=~/miniforge3 OMNIGIBSON_HEADLESS=1 OMNI_KIT_ACCEPT_EULA=YES
 if [[ "${SEGMENTER:-gdino_sam2}" == sam3 ]]; then unset SIMFOUNDRY_SEGMENTER; else export SIMFOUNDRY_SEGMENTER=gdino_sam2 SIMFOUNDRY_GDINO_BOX_THRESHOLD=0.3; fi
