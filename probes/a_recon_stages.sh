@@ -30,5 +30,5 @@ for s in $STAGES; do
   find "Data/$SCENE" -type f -newer "$stamp" | sed "s|Data/$SCENE/||" | sort > "$RUN/stage_logs/outputs_$s.txt"
   n=$(wc -l < "$RUN/stage_logs/outputs_$s.txt"); rm -f "$stamp"
   echo "stage=$s rc=$rc time=$(( $(date +%s) - t0 ))s gpu_mib_start=$base gpu_mib_peak=${peak:-NA} new_files=$n" | tee -a "$RUN/stages.tsv"
-  [[ $rc -ne 0 ]] && break
+  if [[ $rc -ne 0 ]]; then break; fi
 done

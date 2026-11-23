@@ -14,8 +14,8 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
 | 5 | DROID open-loop replay | **not run.** Calibration and episode search done; no episodes downloaded, no replay harness built (time, and SceneRig's replay turned out not to be on DROID) | §5 |
-| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **stopped at stage 5: CUDA OOM on the shared GPU.** Stages 3–4 passed with real SAM 3; not retried while another user's 10.8 GB job is on the card | `runs/a-recon-sam3/stages.tsv`, `stage_logs/stage_5.log:90` |
-| 6 | Cost and compute | **partial**: SimFoundry Nov 6 measured, SAM 3 re-run pending, SceneRig/Real2Gym paper figures only | §6 |
+| 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
+| 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
 | 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
 
@@ -135,21 +135,25 @@ Sources: subagent read of the repo and paper. I re-checked the disk line, the `p
 
 **IoU:** MuJoCo segmentation from the input camera (visible pixels per body, so occlusion matches the reference), downsampled to 960 × 540. A mean over the 5 reference objects counts a missing object as 0. This is a 2D proxy; EPIC has no 3D ground truth.
 
-| Reference object | SimFoundry IoU, reconstructed pose | SimFoundry IoU, after 2 s settle | SceneRig, reconstructed | SceneRig, after settle |
-|---|---|---|---|---|
-| cutting board | 0.666 | 0.294 | pending | pending |
-| rice cooker | 0.763 | 0.652 | pending | pending |
-| wok | 0.577 | 0.347 | pending | pending |
-| colander | 0.502 | 0.563 | pending | pending |
-| dish rack | 0.430 | 0.385 | pending | pending |
-| frying pan (no real object) | — (5243 px, no real object) | — (5880 px, no real object) | pending | pending |
-| **mean over the 5 reference objects** | **0.588** | **0.448** | pending | pending |
+| Reference object | SimFoundry (GDINO + SAM 2.1 stand-in), reconstructed | stand-in, after 2 s settle | SimFoundry (real SAM 3), reconstructed | real SAM 3, after 2 s settle | SceneRig |
+|---|---|---|---|---|---|
+| cutting board | 0.666 | 0.294 | **0.707** | 0.330 | pending |
+| rice cooker | 0.763 | 0.652 | **0.802** | 0.098 | pending |
+| wok | 0.577 | 0.347 | 0 (not reconstructed) | 0 | pending |
+| colander | 0.502 | 0.563 | **0.667** | 0.384 | pending |
+| dish rack | 0.430 | 0.385 | 0.330 | 0.282 | pending |
+| frying pan (no real object) | — (5243 px, invented) | — (5880 px) | not produced | not produced | pending |
+| **mean over the 5 reference objects** | **0.588** | **0.448** | **0.501** | **0.219** | pending |
 
-Files: `runs/r4-compare/simfoundry_iou.json`; figures `runs/r4-compare/simfoundry_recon_overlay.png`, `simfoundry_settled_overlay.png` (reference outlines in white).
+Files: `runs/r4-compare/simfoundry_iou.json`, `runs/r4-compare/simfoundry_sam3_iou.json`; figures `runs/r4-compare/simfoundry_*_overlay.png`, `simfoundry_sam3_*_overlay.png` (reference outlines in white).
+
+**Real SAM 3 vs the stand-in:** with real SAM 3, SimFoundry found 4 objects instead of 6. It missed the wok, and it no longer invents a frying pan; the 4 labels are correct by eye. The objects it did find match the image better (board, rice cooker and colander IoU are up 0.04–0.17), but the mean over the 5 references drops (0.588 → 0.501) because the wok counts as 0. After settling, the SAM 3 scene does worse (0.219), mainly because the rice cooker starts 14.7 mm below the counter plane, gets pushed up and rolls over (101°, 17.8 cm). Same input frame, same counter-plane fit settings, same MuJoCo settings.
+
+![SimFoundry with real SAM 3: IoU overlays at the reconstructed pose (left) and after the 2 s settle (right)](figures/t4_simfoundry_sam3_iou.png)
 
 **Counter:** SimFoundry's only support is an infinite plane at its fitted counter height. It has no extent, edge, wall or sink, so "does the counter match the image in extent" is no for SimFoundry by construction.
 
-**Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry 5/6 objects move more than 2 cm; 0/6 leave the support (an infinite plane cannot be left).
+**Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry stand-in 5/6 objects move more than 2 cm; real SAM 3 **4/4** (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm; `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`). No object leaves the support (an infinite plane cannot be left). As before, the board leans on a wall in the frame and falls flat without one.
 
 ## 5. DROID open-loop replay: not run
 
@@ -236,7 +240,8 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 |---|---|---|---|---|---|---|---|---|---|---|
 | SimFoundry (GDINO + SAM 2.1 stand-in) | EPIC 1096 | stages 3–14, Nov 6 run (not re-run) | see `runs/a-recon-sam2gdino/stages.tsv` | — | whole-card peak 24,053 MiB incl. other users | 25 Gemini | 71,300 in / 16,750 out / 18,176 thinking | ≈2.13 (estimate from logged tokens at published prices) | 2 OOM (stage 5, 7) | `runs/a-recon-sam2gdino/gemini_ledger.jsonl`, Nov 6 report |
 | SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
-| SimFoundry, real SAM 3 | EPIC 1096 | stages 3, 4, 5 (5 failed) | 12 s, 3 s, 36 s | <1 | whole-card peaks 5,781 / 174 / 24,054 MiB (stage 5 includes another user's 10.8 GB job) | 1 Gemini | 271 in / 1,270 out / 206 thinking | 0.139 (estimate from logged tokens) | stage 5 OOM | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
+| SimFoundry, real SAM 3 | EPIC 1096 | stages 3–8, 10–12 | 3: 12 s, 4: 3 s, 5: 79 s, 6: 85 s, 7: 275 s, 8: 176 s, 10: 4 s, 11: 176 s, 12: 5 s (≈14 min total, excluding the failed attempt) | ≈9 (stages 3, 5, 7, 8) | 18,807 MiB whole-card (stage 7; card otherwise empty) | 17 Gemini (9 image, 8 text), incl. 1 in the failed attempt | 47,606 in / 11,624 out / 23,321 thinking / 10,080 image out | **1.60** (image 1.24, text 0.36; estimate from logged tokens) | first attempt: stage 5 OOM (another user's 10.8 GB job); resumed, then 0 | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
+| SimFoundry SAM 3 → MuJoCo | EPIC 1096 | conversion + raw settle + IoU | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 0 | `runs/r1-simfoundry-sam3-mjcf/` |
 | SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
 | Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7, §7b) | — |
 
@@ -251,15 +256,15 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 
 ## Not run
 - **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
-- **Task 5 DROID replay:** not run; groundwork in §5. Reasons: time, and an unresolved spend question (SimFoundry costs about $2 of Gemini per scene).
+- **Task 5 DROID replay:** not run; groundwork in §5. Reasons: time, and an unresolved spend question (SimFoundry costs $1.60–2.13 of Gemini per scene). An open-weights route is being prepared: Qwen3-VL-8B (`0c351dd`, downloaded) for SimFoundry's Gemini text calls. That covers only $0.34–0.36 per scene, though; 78–84% of the cost is Gemini *image editing* (stage 5 object removal, stage 6 completion), whose only open option in SimFoundry is FLUX.1-Kontext-dev (gated, non-commercial license; not accepted yet).
 - **Depth-fitted counter and wall for SimFoundry:** planned as the "other video-to-mesh route" so the board has a wall to lean on; not started.
-- **SimFoundry with real SAM 3 (stages 5–12):** stage 5 ran out of GPU memory at 18:49 ET on Nov 22, when another user's 10.8 GB job started on the shared card (our process held 12.5 GB). Not retried, per the shared-GPU rule. Stages 3–4 passed with real SAM 3 (`facebook/sam3` @ `3c879f39`, `sam3.pt` only). Output folder: `Data/clip_A_task_sam3`; Nov 6 stand-in outputs untouched.
+- **SimFoundry with real SAM 3: the fix / fix_plane settle variants and the RoboCasa swap** were run only on the stand-in scene. The SAM 3 scene got the raw settle and IoU. (The run itself completed: the first attempt OOM'd at stage 5 at 18:49 ET on Nov 22 when another user's job started on the card; it was resumed at stage 5 once the card was free. `facebook/sam3` @ `3c879f39`, `sam3.pt` only; output `Data/clip_A_task_sam3`.)
 - **Protocol funnel counters (§9):** not computed for these runs.
 - Task 7 Real2Gym: OpenAI/Codex account required, no license, no released scenes (§7).
 - Task 2 grasp: the board did not stay put (19.8 cm after 2 s), per the brief's condition.
 
 ## Open questions for Mellon
-- **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry 0.59 at the reconstructed pose, 0.45 after settling) plus settle displacement (5/6 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
+- **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
 - **Is the environment (counter extent, walls) required for the next milestone?** The board leans on a wall in the frame. Without a wall collider it falls flat in every variant, including after swapping in an unscaled RoboCasa board, so the "grasp the handled object" test can't even start.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
 - **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
