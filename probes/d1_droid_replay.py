@@ -133,6 +133,8 @@ def main():
     ap.add_argument("--karlp", required=True, type=Path)
     ap.add_argument("--object", required=True, help="body name of the moved object, e.g. o1")
     ap.add_argument("--container", required=True, help="body name of the container / target, e.g. o0")
+    ap.add_argument("--grip", default="position", help='"position": ctrl = 0.8*cmd; "binary": full close while cmd > 0.5 '
+                    '(like a force-limited Robotiq that keeps squeezing once it meets the object)')
     ap.add_argument("--scale", default="none", help='"none", "grasp" (calibrate from the recorded grasp), or a number')
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
@@ -215,7 +217,8 @@ def main():
         for s in range(n_sub):
             a = (s + 1) / n_sub
             set_arm(q[k] + a * (q[k + 1] - q[k]), qd)
-            d.ctrl[grip_act] = GRIP_SCALE * float(np.clip(g_cmd[k], 0, 1))
+            gk = float(np.clip(g_cmd[k], 0, 1))
+            d.ctrl[grip_act] = GRIP_SCALE * (1.0 if (args.grip == "binary" and gk > 0.5) else gk)
             mujoco.mj_step(m, d)
         obj_traj.append(d.xipos[bo].copy())
         site_traj.append(d.site_xpos[grip_site].copy())
@@ -234,7 +237,7 @@ def main():
     res = {
         "uuid": uuid, "lab": meta["lab"], "robot_serial": meta.get("robot_serial"), "camera": serial,
         "karlp_quality_iou": ext.get("quality_metric"), "droid_success": meta.get("success"),
-        "scene_spec": str(args.spec), "object": args.object, "container": args.container, "world_scale": scale_info,
+        "scene_spec": str(args.spec), "object": args.object, "container": args.container, "world_scale": scale_info, "grip_mode": args.grip,
         "T_world_base": T_wb.round(5).tolist(),
         "base_height_above_support_m": round(float(T_wb[2, 3]), 4),
         "n_steps": T, "hz": HZ, "substeps": n_sub,

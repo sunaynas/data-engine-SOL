@@ -13,7 +13,7 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
-| 5 | DROID open-loop replay | **not run.** Calibration and episode search done; no episodes downloaded, no replay harness built (time, and SceneRig's replay turned out not to be on DROID) | §5 |
+| 5 | DROID open-loop replay | **run, 0/2 successes** (RAIL carrot→pot, PennPAL tape→plate; both real episodes succeeded). SimFoundry with Qwen3-VL text + Gemini images, KarlP calibration verified by overlay, Panda + Robotiq 2F-85 replay. Failure is scene alignment: SimFoundry's monocular depth puts objects 1.3–1.45× too far, and not by one common scale | §5, `runs/d1-*` |
 | 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
 | 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
@@ -155,9 +155,53 @@ Files: `runs/r4-compare/simfoundry_iou.json`, `runs/r4-compare/simfoundry_sam3_i
 
 **Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry stand-in 5/6 objects move more than 2 cm; real SAM 3 **4/4** (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm; `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`). No object leaves the support (an infinite plane cannot be left). As before, the board leans on a wall in the frame and falls flat without one.
 
-## 5. DROID open-loop replay: not run
+## 5. DROID open-loop replay: 0/2 (added Sunday night)
 
-Nothing was downloaded or replayed. What was established, so the next session can start directly. This is subagent web research: the DROID file facts were not re-checked by downloading.
+**Method: "SimFoundry with substitutions: Qwen3-VL-8B for Gemini text calls; real SAM 3; Gemini 3 Pro Image for object removal/completion".**
+- **Episodes:** RAIL 2023-06-29 13:57:05 (carrot into the silver pot; robot is an FR3, modelled as a Panda) and PennPAL 2023-04-29 18:21:36 (tape roll onto the plate). Both are DROID `success`.
+- **Calibration:** KarlP GT, mask IoU 0.91 / 0.89.
+- **Dropped:** WEIRD 2023-12-06 (the robot body blocks the view and the objects are tiny) and TRI.
+- **Input:** the first 1 s of the calibrated external camera (before the arm enters); SimFoundry stages 1b–12 on frame 0, `force_categories` = the moved object + the container.
+- **Calibration check** (`probes/d0_droid_calib_check.py`, `runs/d0-droid-calib/calib_overlay_*.png`): robosuite's Panda rendered at the recorded joints through the KarlP camera lies on the real arm in both episodes (Euler `xyz`, camera→base, OpenCV axes), so the robot side is right.
+- **Replay** (`probes/d1_droid_replay.py`):
+  - Robot base placed at `cam2world_SimFoundry · inv(cam2base_KarlP)`.
+  - 1 s settle with the arm at step 0.
+  - Arm joints replayed kinematically at 15 Hz (`observation/robot_state/joint_positions`), gripper from `action/gripper_position` via robosuite's Robotiq actuators; objects move only by physics.
+  - **Success = SceneRig-style centroid-in-container** at the end (moved object's COM inside the container's hull box in xy, z between its bottom and top + 5 cm).
+
+| Episode | Scene scale | Grip | Grip site → object at grasp | Object lifted | Object moved | Release point → container centre (xy) | Success |
+|---|---|---|---|---|---|---|---|
+| RAIL carrot → pot | as reconstructed (1.0) | position | 23.6 cm | 0 | 0.1 cm | — | no |
+| RAIL | 0.69, calibrated from the recorded grasp | position | 2.7 cm | 6.3 cm | 9.4 cm | 9.5 cm | no (dropped after lift) |
+| RAIL | 0.69 | binary | 2.7 cm | 3.7 cm | 10.5 cm | 9.5 cm | no (dropped) |
+| PennPAL tape → plate | 1.0 | position | 20.0 cm | 0 | 0 | 13.6 cm | no |
+| PennPAL | 0.75, calibrated | position | 12.9 cm | 0.1 cm | 12.5 cm (pushed) | 17.1 cm | no |
+| PennPAL | 0.75 | binary | 12.9 cm | 0.1 cm | 12.5 cm (pushed) | 5.2 cm | no |
+
+Files: `runs/d1-<lab>-<scale>[-<grip>]/replay.json`, `replay_real_vs_sim.mp4` (real left, sim right), `traj.npz`.
+- **"Calibrated" scale** is fitted from the demonstration itself: it is the s that puts the moved object, along its camera ray, closest to the grip site at the recorded grasp step. A new task would not have this, so it is an upper bound on what monocular depth plus one scale fix can do.
+- **"Binary" grip:** full close while DROID commands > 0.5, standing in for the force-limited real Robotiq.
+- RAIL `grasp` without a grip suffix = position grip.
+
+![DROID replay, real (left) vs sim (right). Top: PennPAL at steps 0, 57 (grasp), 110. Bottom: RAIL at steps 0, 64 (grasp), 133.](figures/t5_droid_replay_real_vs_sim.jpg)
+
+**Why it fails:**
+1. **Depth.** SimFoundry's monocular depth puts the objects 1.3–1.45× too far from the camera (RAIL scale 0.69, PennPAL 0.75). Its intrinsics are not the problem: fx 184.0 vs the real 183.9 at 448 px. Unscaled, the gripper closes 20–24 cm from the object.
+2. **One scale is not enough.** Even after rescaling, the PennPAL tape is 12.9 cm off and the RAIL release point is 9.5 cm from the pot. The depth error differs per object (the tape is also off sideways: 0.50 m vs 0.37 m in the camera's x).
+3. **Hold.** RAIL's carrot is picked up (lifted 4–6 cm) and then slips out of robosuite's Robotiq (kp 20). That is a separate sim-gripper issue we did not tune.
+
+**Segmentation problems on the way** (each cost a re-run from stage 5):
+- SAM 3 does not find RAIL's toy carrot as "carrot"; "yellow carrot" works (0.51).
+- On PennPAL, "tape" matched both a white tape scrap on the table and the roll. Stage 5 works on a Gemini-upsampled copy of the frame, took the scrap first, and Gemini completed it into a rock-like object. "roll of tape" fixed it.
+
+**Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. What would fix it, in order:
+1. **Metric depth.** PennPAL has ZED stereo MP4s, and all episodes have SVO stereo. DROID's depth would replace SimFoundry's monocular estimate.
+2. **Per-object alignment** to that depth.
+3. **A stronger, force-limited gripper model.**
+
+### DROID groundwork (Saturday, web research; kept for reference)
+
+What was established before the run. This is subagent web research; the file facts below were since confirmed by the download, except where noted.
 - **"DROID-D" was not found.** A web search for it returned only the DROID paper, the KarlP/droid annotations and third-party calibration papers. Maybe Mellon means something else by the name (open question).
 - **Calibration to use instead:** `huggingface.co/KarlP/droid`, `cam2base_extrinsics.json` (16.2 MB, 36,084 episodes).
   - Each entry is keyed by episode ID and holds one camera serial with `[x, y, z, rx, ry, rz]`, **camera → robot base**, Euler `xyz`.
@@ -263,6 +307,8 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 | SimFoundry → MuJoCo (this work) | EPIC 1096 | conversion + 3 settles + renders | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 2 crashes, fixed (no mp4 writer; GL backend picked by robosuite import) | `runs/r1-simfoundry-mjcf/` |
 | SimFoundry, real SAM 3 | EPIC 1096 | stages 3–8, 10–12 | 3: 12 s, 4: 3 s, 5: 79 s, 6: 85 s, 7: 275 s, 8: 176 s, 10: 4 s, 11: 176 s, 12: 5 s (≈14 min total, excluding the failed attempt) | ≈9 (stages 3, 5, 7, 8) | 18,807 MiB whole-card (stage 7; card otherwise empty) | 17 Gemini (9 image, 8 text), incl. 1 in the failed attempt | 47,606 in / 11,624 out / 23,321 thinking / 10,080 image out | **1.60** (image 1.24, text 0.36; estimate from logged tokens) | first attempt: stage 5 OOM (another user's 10.8 GB job); resumed, then 0 | `runs/a-recon-sam3/stages.tsv`, `gemini_ledger.jsonl` |
 | SimFoundry SAM 3 → MuJoCo | EPIC 1096 | conversion + raw settle + IoU | not timed | 0 (CPU; EGL render only) | not measured | 0 | 0 | 0 | 0 | `runs/r1-simfoundry-sam3-mjcf/` |
+| SimFoundry for DROID (Qwen3-VL text + Gemini images, real SAM 3) | DROID RAIL, PennPAL frame 0 | 4 runs, stages 1b–12 (2 redos from stage 5) | 270 / 665 / 599 / 358 s | ≤ 32 (total stage time, 1,892 s; not split by GPU use) | 18,245 MiB whole-card (card otherwise empty) | 18 Gemini image + 14 Qwen3-VL text (local) | not summed | **2.49** (Gemini images; Qwen $0) | 2 wrong-object segmentations, redone | `runs/droid-recon-*/stages.tsv`, `gemini_ledger.jsonl` |
+| DROID replay (this work) | RAIL, PennPAL | calibration overlay + 6 replays | not timed | 0 (CPU physics; EGL render) | not measured | 0 | 0 | 0 | 0 | `runs/d0-droid-calib/`, `runs/d1-*` |
 | SceneRig | — | not installed | — | — | — | — | — | — | blocked (§3) | — |
 | Real2Gym | — | not installed | — | — | — | — | — | — | blocked (§7, §7b) | — |
 
@@ -277,7 +323,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 
 ## Not run
 - **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
-- **Task 5 DROID replay:** not run; groundwork in §5. Reasons: time, and an unresolved spend question (SimFoundry costs $1.60–2.13 of Gemini per scene). An open-weights route is being prepared: Qwen3-VL-8B (`0c351dd`, downloaded) for SimFoundry's Gemini text calls. That covers only $0.34–0.36 per scene, though; 78–84% of the cost is Gemini *image editing* (stage 5 object removal, stage 6 completion), whose only open option in SimFoundry is FLUX.1-Kontext-dev (gated, non-commercial license; not accepted yet).
+- **Task 5 DROID, what was not done:** only 2 episodes (WEIRD and TRI dropped); no metric depth from the DROID stereo; no per-object alignment; robosuite's Robotiq gripper not tuned. Image editing still runs on paid Gemini: SimFoundry's only open option is FLUX.1-Kontext-dev (gated, non-commercial license), deferred to next time.
 - **Depth-fitted counter and wall for SimFoundry:** planned as the "other video-to-mesh route" so the board has a wall to lean on; not started.
 - **SimFoundry with real SAM 3: the fix / fix_plane settle variants and the RoboCasa swap** were run only on the stand-in scene. The SAM 3 scene got the raw settle and IoU. (The run itself completed: the first attempt OOM'd at stage 5 at 18:49 ET on Nov 22 when another user's job started on the card; it was resumed at stage 5 once the card was free. `facebook/sam3` @ `3c879f39`, `sam3.pt` only; output `Data/clip_A_task_sam3`.)
 - **Protocol funnel counters (§9):** not computed for these runs.
@@ -288,5 +334,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
 - **Is the environment (counter extent, walls) required for the next milestone?** The board leans on a wall in the frame. Without a wall collider it falls flat in every variant, including after swapping in an unscaled RoboCasa board, so the "grasp the handled object" test can't even start.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
+- **DROID replay is 0/2, and the failure is scene alignment, not the robot.** SimFoundry's monocular depth puts objects 1.3–1.45× too far, by a different factor per object. Should the next step use DROID's stereo depth (ZED SVO / stereo MP4) for the scene, so that replay tests reconstruction rather than depth estimation?
+- **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5b).
 - **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
 - If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)
