@@ -18,6 +18,7 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
 | 7b | Real2Gym as a SceneRig fallback: requirements table | **done** (repo + paper, no installs) | §7b |
+| 2b | Environment in MuJoCo (counter, shelf, wall, floor fitted to depth, trimmed to SAM 3 masks) | **done.** Board 18.9 → 7.9 cm, but still 5/6 (stand-in) and 4/4 (SAM 3) move; every mover starts inside a wall, counter or other object | §2b, `runs/r3-env/` |
 
 ## Machine state found at the start (affects everything below)
 - **The sim env `ie` had been deleted** (`~/miniconda3/envs/` was empty). Rebuilt with `bash env/install.sh` (log `logs/ie-rebuild-2026-11-21.log`). robosuite `5ce6643f`, robocasa `4f8a2980`, mujoco 3.3.1, numpy 2.2.5 match the pins. Unpinned deps drifted slightly (e.g. opencv-python 5.0.0.93 → 5.1.0.95, pillow 12.3.0 → 13.0.0). The script's last step (`setup_macros`) stops at an interactive prompt because `macros_private.py` already exists; harmless. Added `imageio-ffmpeg` for mp4 writing.
@@ -113,6 +114,49 @@ Figure: `figures/t2_board_swap.jpg`. Video: `videos/t2_board_swap_oblique.mp4`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r2_swap.py --run runs/r1-simfoundry-mjcf --iter iter_4 --category cutting_board --model cutting_board_12 --out runs/r2-swap-board
 ```
+
+## 2b. The environment in MuJoCo: counter, shelf, wall and floor from frame-1096 depth (added Sunday night)
+
+This is our stand-in for SceneRig's support surfaces: planes fitted to the depth we already have, trimmed to SAM 3 masks and added as static boxes. There is no background mesh, because MuJoCo collides a mesh as its convex hull, so one kitchen mesh would act as a solid block.
+
+**Masks:** real SAM 3 on frame 1096 (`probes/r3_env_masks.py`, `runs/r3-env/env_masks_overlay.png`, checked by eye).
+- Counter = union of "countertop", "kitchen counter", "counter", "sink" and "draining board". The first three alone missed the stainless sink unit the rack stands on.
+- Wall = "backsplash", "tiled wall", "wall".
+- Side finding: the counter mask also covers the white trolley, and **the rice cooker sits on the trolley's top shelf, not on the counter**. SimFoundry's single counter plane could not express that.
+
+**Fit** (`probes/r3_env_fit.py`; SimFoundry's frame point cloud, only the points whose pixel is inside each mask):
+- **Counter:** RANSAC plane, 3° from SimFoundry's counter plane, RMS 9 mm. One box per connected patch (2 cm grid), so surfaces keep their real edges: 0.57 × 0.43 m (drainboard under the rack), 0.47 × 0.30 m (right of the sink), 0.28 × 0.24 m (trolley shelf, at counter height within 2 cm).
+- **Wall:** one plane on the tiled backsplash, 0.68 × 0.36 m, RMS 5 mm, 6.7° from vertical.
+- **Assumed, not observed:** a 12 cm counter strip along the foot of the wall. The counter right in front of the backsplash is hidden behind the rack in this view.
+- **Floor:** a plane 0.70 m below the counter, RMS 6 mm.
+- Files: `runs/r3-env/<scene>/env_fit.json`, `env_fit_topdown.png`.
+
+**Same 2 s settle as §1** (raw variant, identical physics), with the infinite plane replaced by these colliders:
+
+| Object | Stand-in: plane only → with environment (cm, °) | Real SAM 3: plane only → with environment (cm, °) | Starts inside (mm) | Cause |
+|---|---|---|---|---|
+| cutting board | 18.9, 69° → **7.9, 61°** | 28.6, 74° → **6.3, 47°** | wall 24.9 / wall 18.5 + rack 24.6 | inside the environment |
+| rice cooker | 3.5, 24° → 3.7, 36° | 17.8, 101° → 80.2, 109° (rolls off the shelf to the floor) | shelf 12.0 / shelf 14.7 | inside the environment |
+| dish rack | 0.9 → 0.8 (stays) | 3.2 → 3.2 | — / counter 40.7 | — / inside the environment |
+| colander + spatula | 6.6 → 6.8 | 7.3 → 7.0 | objects 25–28 / object 6.4 | inside another object |
+| wok | 2.2 → 2.9 | not reconstructed | object 8.7 | inside another object |
+| frying pan (invented) | 5.0 → 5.1 | not produced | objects 9–31 | inside another object |
+| **moved > 2 cm** | **5/6 → 5/6** | **4/4 → 4/4** | | |
+
+Files: `runs/r3-env/<scene>/raw/settle.json`, `causes.json` (`probes/r3_causes.py`).
+
+**Why each object moved** (step 2):
+- **Labels:** "inside the environment" (starts > 5 mm inside a counter, shelf or wall), "inside another object", "dropped" (floating), "fell over" (nothing to lean on).
+- **Result:** every object that moves starts inside something. **None is floating**, and **none simply tips over for lack of support** now that the wall exists.
+- **Ablation:** settling each object alone confirms this for objects resting on the counter. For objects stacked on others (colander, wok, pan), "alone" also removes what they rest on, so their label rests on the overlap alone.
+
+**So which fix matters:**
+- The wall was necessary: the board moves 2.4–4.5× less.
+- The remaining motion is starting poses that overlap. Stand-in: 2 inside the environment, 3 inside other objects. SAM 3: 3 inside the environment, 1 inside another object.
+  - Fixing the overlap with the environment is a depth/pose problem: the board sits 2–2.5 cm behind the wall the depth sees, and the rack 4 cm into the counter.
+  - Fixing the overlap between objects is a collision-shape problem: CoACD hulls fill the rack's interior (§1).
+
+![Settle with the fitted environment. Top left: §1 plane-only scene after 2 s. Top right: with environment, before. Bottom left: with environment, after 2 s. Bottom right: oblique view, after.](figures/t1b_settle_with_environment.jpg)
 
 ## 3. SceneRig on frame 1096: blocked before install
 
@@ -324,7 +368,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 ## Not run
 - **Task 3 SceneRig** and therefore its columns in Task 4: install blocked (~150 GB disk on Saturday, gated SAM 3D, Isaac Sim needed even for preprocessing, Claude key by default; §3). Disk is no longer the blocker as of Sunday evening.
 - **Task 5 DROID, what was not done:** only 2 episodes (WEIRD and TRI dropped); no metric depth from the DROID stereo; no per-object alignment; robosuite's Robotiq gripper not tuned. Image editing still runs on paid Gemini: SimFoundry's only open option is FLUX.1-Kontext-dev (gated, non-commercial license), deferred to next time.
-- **Depth-fitted counter and wall for SimFoundry:** planned as the "other video-to-mesh route" so the board has a wall to lean on; not started.
+- **Environment colliders:** only fitted for EPIC frame 1096 (§2b), not for the DROID scenes; the Task 2 board swap and grasp were not re-run on the scene with the environment (the board still starts inside the wall).
 - **SimFoundry with real SAM 3: the fix / fix_plane settle variants and the RoboCasa swap** were run only on the stand-in scene. The SAM 3 scene got the raw settle and IoU. (The run itself completed: the first attempt OOM'd at stage 5 at 18:49 ET on Nov 22 when another user's job started on the card; it was resumed at stage 5 once the card was free. `facebook/sam3` @ `3c879f39`, `sam3.pt` only; output `Data/clip_A_task_sam3`.)
 - **Protocol funnel counters (§9):** not computed for these runs.
 - Task 7 Real2Gym: OpenAI/Codex account required, no license, no released scenes (§7).
@@ -332,7 +376,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 
 ## Open questions for Mellon
 - **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
-- **Is the environment (counter extent, walls) required for the next milestone?** The board leans on a wall in the frame. Without a wall collider it falls flat in every variant, including after swapping in an unscaled RoboCasa board, so the "grasp the handled object" test can't even start.
+- **Is the environment (counter extent, walls) required for the next milestone?** Yes, but it is not enough. With fitted counter, shelf, wall and floor colliders (§2b), the board moves 2.4–4.5× less, but 5/6 and 4/4 objects still move. Each one starts inside the wall, the counter or another object, so the next fix is depth/pose and collision shapes, not more environment.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
 - **DROID replay is 0/2, and the failure is scene alignment, not the robot.** SimFoundry's monocular depth puts objects 1.3–1.45× too far, by a different factor per object. Should the next step use DROID's stereo depth (ZED SVO / stereo MP4) for the scene, so that replay tests reconstruction rather than depth estimation?
 - **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5b).
