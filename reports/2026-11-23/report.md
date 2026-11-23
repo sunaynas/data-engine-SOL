@@ -13,7 +13,7 @@ Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday
 | 2 | Swap handled object (board) for RoboCasa asset | **done; board does not stay put, so the grasp was not run** | `runs/r2-swap-board/` |
 | 3 | SceneRig on frame 1096 | **blocked, not installed**: ~150 GB disk (5.5 GB free on Saturday; 398 GB free Sunday evening), gated SAM 3D, Isaac Sim required even for preprocessing, Claude key by default | §3 |
 | 4 | SceneRig vs SimFoundry | **SimFoundry column done** (reference masks, IoU, counter, settling); SceneRig column blocked by Task 3 | §4, `runs/r4-compare/` |
-| 5 | DROID open-loop replay | **run, 0/2 successes** (RAIL carrot→pot, PennPAL tape→plate; both real episodes succeeded). With SimFoundry's monocular depth the objects are 1.3–1.45× too far, by a different factor per object. **With stereo depth + per-object snap (PennPAL, §5c) the scene lines up**: grasp 6.6 cm from the tape centre (on its wall), release inside the plate; it still fails because the sim gripper drops the tape. RAIL stereo needs the ZED SDK (sudo) | §5, §5c, `runs/d1-*` |
+| 5 | DROID open-loop replay | **0/2 plain, 1/2 with a grasp assist.** With SimFoundry's monocular depth, alignment fails (objects 1.3–1.45× too far). With stereo depth + per-object snap (PennPAL, §5c), the scene lines up with the real robot; plain replay still fails (the sim gripper drops the tape); with the grasp assist, **PennPAL succeeds**. RAIL stereo needs the ZED SDK (sudo) | §5, §5c, `runs/d1-*`, `runs/d1w-*` |
 | 1b | SimFoundry re-run with real SAM 3 (gated access now verified) | **done.** First attempt hit CUDA OOM at stage 5 (another user's job on the card); resumed at stage 5 once the card was free, and stages 5–12 all passed. 4 objects (no wok, no invented pan); settled and scored like the stand-in run | `runs/a-recon-sam3/stages.tsv`, `runs/r1-simfoundry-sam3-mjcf/`, §4 |
 | 6 | Cost and compute | **done for what ran**: both SimFoundry runs measured; SceneRig/Real2Gym paper figures only | §6 |
 | 7 | Real2Gym (bonus) | **feasibility checked; blocked** (needs an OpenAI/Codex account; no license). Not run. | §7 |
@@ -276,6 +276,34 @@ Files: `runs/d1-PennPAL-stereo-{binary,position}/replay.json`, `replay_real_vs_s
 - **Next:** a force-limited gripper drive and/or a weld-on-contact grasp check. Report success both with and without it, so grasp physics and reconstruction stay separate.
 - **RAIL was not re-run:** its stereo exists only as ZED `.svo` files, which need the ZED SDK (a system install with sudo). Another stereo-MP4 episode (e.g. GuptaLab 2023-05-19) could replace it.
 
+### Grasp assist: separating reconstruction from gripper physics (added late Sunday night)
+
+**Why:** robosuite's simulated Robotiq can't hold the tape even when the reconstruction is right, so plain replay success mixes two things. The assist takes the gripper physics out:
+- **Engage:** when DROID commands the gripper closed (> 0.5) and fingers on **both** sides touch the object, the object is attached to the hand. Its pose is set from the hand every physics step, and its contacts are off while held.
+- **Release:** it is released when the command opens.
+- **Why not a MuJoCo weld:** tried first, it fought the finger contacts and blew up (the object shot 51 cm up).
+- **Thicker table:** the stereo table box is now 30 cm thick below its measured top. A 4 cm slab let the squeezed tape tunnel through it.
+
+The assist only helps if both fingers actually close on the object, so a misplaced object still fails. The two numbers should always be reported side by side.
+
+| Episode, scene | Grip | No assist | With assist (engaged / released at step) |
+|---|---|---|---|
+| PennPAL, **stereo + per-object snap** | binary | fail (lifted 5.1 cm, slips out) | **success** (57 / 105; tape centre inside the plate) |
+| PennPAL, stereo + per-object snap | position | fail (fingers never close on both sides) | fail (never engaged) |
+| PennPAL, SimFoundry depth, one scale from the grasp | binary | fail | fail (never engaged: gripper 12.9 cm from the tape) |
+| PennPAL, SimFoundry depth, unscaled | binary | fail | fail (never engaged: 20 cm away) |
+| RAIL, SimFoundry depth, one scale from the grasp | binary | fail (dropped) | fail (carried, released 9.5 cm from the pot) |
+| RAIL, SimFoundry depth, unscaled | binary | fail | fail (never engaged: 23.6 cm away) |
+
+Files: `runs/d1w-*/replay.json` (assisted), `runs/d1-PennPAL-stereo-*` (unassisted, re-run on the 30 cm table), `probes/d1_droid_replay.py --assist weld` (the flag kept its first name; it is a kinematic attach).
+
+![PennPAL, stereo + per-object snap + grasp assist: real (left) vs sim (right) at steps 0, 57 (grasp), 80 (carry), 105 (place), 122 (end).](figures/t5_droid_pennpal_assist_success.jpg)
+
+**Reading:**
+- **Assisted, 1/2 succeeds:** PennPAL, and only on the stereo-aligned scene. The same episode on SimFoundry's own depth fails with or without the assist, so the assist does not hand out free successes. It turns "is the reconstruction right?" into the score.
+- **Unassisted, still 0/2:** that is the gripper-physics gap.
+- RAIL needs stereo (the ZED SDK) before this test means anything for it.
+
 ### DROID groundwork (Saturday, web research; kept for reference)
 
 What was established before the run. This is subagent web research; the file facts below were since confirmed by the download, except where noted.
@@ -411,7 +439,7 @@ Checked on 2026-11-21 with no installs and no model downloads. The project page 
 - **What is the reconstruction metric for EPIC, given no 3D ground truth?** This weekend used per-object 2D mask IoU from the input camera (SimFoundry stand-in 0.59 at the reconstructed pose, 0.45 after settling; with real SAM 3, 0.50 and 0.22, because it misses the wok) plus settle displacement (5/6 and 4/4 objects move > 2 cm). Is that enough, or should a replay test on calibrated robot data (DROID) be the primary metric? SceneRig's own replay result was on their robot, not DROID.
 - **Is the environment (counter extent, walls) required for the next milestone?** Yes, but it is not enough. With fitted counter, shelf, wall and floor colliders (§2b), the board moves 2.4–4.5× less, but 5/6 and 4/4 objects still move. Each one starts inside the wall, the counter or another object, so the next fix is depth/pose and collision shapes, not more environment.
 - **Nested objects:** CoACD hulls fill containers (the dish rack), so nested pans overlap by up to 3 cm and get pushed out. Real2Gym's construction keeps container cavities. Is cavity-preserving collision worth prioritizing?
-- **DROID replay: reconstruction vs grasp physics.** With SimFoundry's monocular depth, the replay failed on alignment (objects 1.3–1.45× too far). With stereo depth and a per-object snap, PennPAL lines up with the real robot, and the failure moves to the sim gripper dropping the object (§5c). Should success be scored with a grasp-assist (e.g. weld on contact), so the metric measures reconstruction and not robosuite's Robotiq model?
+- **DROID replay: report it with and without a grasp assist?** Plain replay is 0/2 because robosuite's Robotiq drops the object even when the scene is right. With a kinematic grasp assist (attach while both fingers touch and the gripper is commanded closed), PennPAL succeeds, but only on the stereo-aligned scene, not on SimFoundry's own depth (§5c). Is "assisted success" an acceptable reconstruction metric, provided the plain number is always shown next to it?
 - **FLUX.1-Kontext-dev for SimFoundry's image editing** (object removal, completion: 78–84% of its Gemini cost, ≈ $0.7 per DROID scene with 2 objects). It is gated under a non-commercial license. Is that license acceptable for this project? If so, SimFoundry runs with no paid API (Qwen3-VL for text is already wired, §5b).
 - **"DROID-D":** I couldn't find it. Did you mean the KarlP/droid re-calibrated extrinsics, or something else?
 - If SceneRig stays blocked, should we switch to Real2Gym? It builds MuJoCo scenes directly with support surfaces as colliders, takes video, and doesn't need Isaac Sim or SAM 3D, but it needs disk and a paid OpenAI key. (Also: neither Real2Gym repo has a license, and its success score is LLM-judged; §7b.)

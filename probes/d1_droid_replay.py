@@ -85,7 +85,7 @@ def grasp_scale(spec, c2b, q_grasp, obj_index):
     return s, p_tip.tolist(), p_obj.tolist()
 
 
-def build(spec, c2b, K_droid, W_d, H_d):
+def build(spec, c2b, K_droid, W_d, H_d, weld_object=None):
     W, H = 448 * r1.UP, 252 * r1.UP
     parent = mujoco.MjSpec.from_string(r1.build_xml(spec, W, H))
     c2w = np.asarray(spec["cam2world"])
@@ -106,6 +106,16 @@ def build(spec, c2b, K_droid, W_d, H_d):
     parent.visual.global_.offwidth = max(W, VID_W)
     parent.visual.global_.offheight = max(H, VID_H)
     m = parent.compile()
+    if weld_object is not None:
+        # grasp assist: an inactive weld between the hand (the body carrying the grip site) and the object; the replay
+        # loop switches it on and off. eq_data layout and the relpose convention (body2 in body1's frame) were
+        # checked against MuJoCo 3.3.1 (mjmodel.h, and a two-body drift test).
+        site = next(i for i in range(m.nsite) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_SITE, i) or "").endswith("grip_site"))
+        hand = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(m.site_bodyid[site]))
+        e = parent.add_equality()
+        e.name, e.type, e.objtype = "grasp_assist", mujoco.mjtEq.mjEQ_WELD, mujoco.mjtObj.mjOBJ_BODY
+        e.name1, e.name2, e.active = hand, weld_object, False
+        m = parent.compile()
     return m, T_wb, parent.to_xml()
 
 
@@ -135,6 +145,8 @@ def main():
     ap.add_argument("--container", required=True, help="body name of the container / target, e.g. o0")
     ap.add_argument("--grip", default="position", help='"position": ctrl = 0.8*cmd; "binary": full close while cmd > 0.5 '
                     '(like a force-limited Robotiq that keeps squeezing once it meets the object)')
+    ap.add_argument("--assist", default="none", help='"none" or "weld": attach the object to the hand (kinematically) while '
+                    'the gripper is commanded closed and both fingers touch it; released when the command opens')
     ap.add_argument("--scale", default="none", help='"none", "grasp" (calibrate from the recorded grasp), or a number')
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
@@ -161,6 +173,58 @@ def main():
     m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"])
     (args.out / "model.xml").write_text(xml)
     d = mujoco.MjData(m)
+    assist = {"mode": args.assist, "engaged_step": None, "released_step": None}
+    if args.assist == "weld":
+        site_ = next(i for i in range(m.nsite) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_SITE, i) or "").endswith("grip_site"))
+        b_hand = int(m.site_bodyid[site_])
+        bo_ = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.object)
+        oq, odof = m.jnt_qposadr[m.body_jntadr[bo_]], m.jnt_dofadr[m.body_jntadr[bo_]]
+        og = np.arange(m.body_geomadr[bo_], m.body_geomadr[bo_] + m.body_geomnum[bo_])
+        att = {"rel": None, "contype": m.geom_contype[og].copy(), "conaff": m.geom_conaffinity[og].copy()}
+        assist["method"] = "kinematic attach (object pose set from the hand every step, its contacts off while held)"
+        gn = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
+        bn = names(m, mujoco.mjtObj.mjOBJ_BODY, m.nbody)
+        # robosuite Robotiq85 bodies are gripper0_left_* / gripper0_right_*; finger geoms carry "finger" in their name
+        core = [bn[m.geom_bodyid[g]].split("gripper0_")[-1] if "gripper0_" in bn[m.geom_bodyid[g]] else "" for g in range(m.ngeom)]
+        fingers = {side: {g for g in range(m.ngeom) if core[g].startswith(side) and "finger" in gn[g]
+                          and m.geom_contype[g] != 0} for side in ("left", "right")}
+        assert fingers["left"] and fingers["right"], core
+        assist["finger_geoms"] = {s: sorted(gn[g] for g in v) for s, v in fingers.items()}
+
+    def pose(b):
+        Tb = np.eye(4)
+        Tb[:3, :3], Tb[:3, 3] = d.xmat[b].reshape(3, 3), d.xpos[b]
+        return Tb
+
+    def touching(side, body):
+        for c in d.contact[: d.ncon]:
+            g1, g2 = c.geom1, c.geom2
+            if (g1 in fingers[side] and m.geom_bodyid[g2] == body) or (g2 in fingers[side] and m.geom_bodyid[g1] == body):
+                return True
+        return False
+
+    def update_assist(k, gk):
+        """Kinematic attach (replaces a weld, which fought the finger contacts and blew up): engage when the gripper is
+        commanded closed and fingers on both sides touch the object; while engaged, the object's free joint is set
+        from the hand pose every physics step and its contacts are off; release when the command opens."""
+        if args.assist != "weld":
+            return
+        if att["rel"] is None and gk > 0.5 and touching("left", bo) and touching("right", bo):
+            att["rel"] = np.linalg.inv(pose(b_hand)) @ pose(bo)
+            m.geom_contype[og], m.geom_conaffinity[og] = 0, 0
+            if assist["engaged_step"] is None:
+                assist["engaged_step"] = k
+        elif att["rel"] is not None and gk <= 0.5:
+            att["rel"] = None
+            m.geom_contype[og], m.geom_conaffinity[og] = att["contype"], att["conaff"]
+            d.qvel[odof:odof + 6] = 0
+            assist["released_step"] = k
+        if att["rel"] is not None:
+            To = pose(b_hand) @ att["rel"]
+            d.qpos[oq:oq + 3] = To[:3, 3]
+            d.qpos[oq + 3:oq + 7] = quat_wxyz(To[:3, :3])
+            d.qvel[odof:odof + 6] = 0
+            mujoco.mj_forward(m, d)
 
     jn = names(m, mujoco.mjtObj.mjOBJ_JOINT, m.njnt)
     arm = sorted([j for j, n in enumerate(jn) if "robot0_joint" in n], key=lambda j: int(jn[j].split("joint")[-1]))
@@ -220,6 +284,7 @@ def main():
             gk = float(np.clip(g_cmd[k], 0, 1))
             d.ctrl[grip_act] = GRIP_SCALE * (1.0 if (args.grip == "binary" and gk > 0.5) else gk)
             mujoco.mj_step(m, d)
+            update_assist(k, gk)
         obj_traj.append(d.xipos[bo].copy())
         site_traj.append(d.site_xpos[grip_site].copy())
         grab(k + 1)
@@ -237,7 +302,7 @@ def main():
     res = {
         "uuid": uuid, "lab": meta["lab"], "robot_serial": meta.get("robot_serial"), "camera": serial,
         "karlp_quality_iou": ext.get("quality_metric"), "droid_success": meta.get("success"),
-        "scene_spec": str(args.spec), "object": args.object, "container": args.container, "world_scale": scale_info, "grip_mode": args.grip,
+        "scene_spec": str(args.spec), "object": args.object, "container": args.container, "world_scale": scale_info, "grip_mode": args.grip, "grasp_assist": assist,
         "T_world_base": T_wb.round(5).tolist(),
         "base_height_above_support_m": round(float(T_wb[2, 3]), 4),
         "n_steps": T, "hz": HZ, "substeps": n_sub,
