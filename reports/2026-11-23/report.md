@@ -1,6 +1,6 @@
 # Reconstruction for the Nov 23 meeting: SimFoundry in MuJoCo, SceneRig, DROID replay
 
-Status as of **2026-11-22 (Sun) evening**. Living document: the status table is kept current.
+Status as of **2026-11-22 (Sun) night, after the DROID replay**. Living document: the status table is kept current.
 Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Every number below names the file it comes from.
 Machine: RTX 4090 24 GB, driver 580.95.05, shared. Disk: 7.2 GB free on Saturday; **398 GB free on Sunday evening** after space was freed elsewhere on the machine (not by us).
 
@@ -137,13 +137,13 @@ Sources: subagent read of the repo and paper. I re-checked the disk line, the `p
 
 | Reference object | SimFoundry (GDINO + SAM 2.1 stand-in), reconstructed | stand-in, after 2 s settle | SimFoundry (real SAM 3), reconstructed | real SAM 3, after 2 s settle | SceneRig |
 |---|---|---|---|---|---|
-| cutting board | 0.666 | 0.294 | **0.707** | 0.330 | pending |
-| rice cooker | 0.763 | 0.652 | **0.802** | 0.098 | pending |
-| wok | 0.577 | 0.347 | 0 (not reconstructed) | 0 | pending |
-| colander | 0.502 | 0.563 | **0.667** | 0.384 | pending |
-| dish rack | 0.430 | 0.385 | 0.330 | 0.282 | pending |
-| frying pan (no real object) | — (5243 px, invented) | — (5880 px) | not produced | not produced | pending |
-| **mean over the 5 reference objects** | **0.588** | **0.448** | **0.501** | **0.219** | pending |
+| cutting board | 0.666 | 0.294 | **0.707** | 0.330 | blocked (§3) |
+| rice cooker | 0.763 | 0.652 | **0.802** | 0.098 | blocked (§3) |
+| wok | 0.577 | 0.347 | 0 (not reconstructed) | 0 | blocked (§3) |
+| colander | 0.502 | 0.563 | **0.667** | 0.384 | blocked (§3) |
+| dish rack | 0.430 | 0.385 | 0.330 | 0.282 | blocked (§3) |
+| frying pan (no real object) | — (5243 px, invented) | — (5880 px) | not produced | not produced | blocked (§3) |
+| **mean over the 5 reference objects** | **0.588** | **0.448** | **0.501** | **0.219** | blocked (§3) |
 
 Files: `runs/r4-compare/simfoundry_iou.json`, `runs/r4-compare/simfoundry_sam3_iou.json`; figures `runs/r4-compare/simfoundry_*_overlay.png`, `simfoundry_sam3_*_overlay.png` (reference outlines in white).
 
@@ -257,7 +257,7 @@ Paper: "Real2Gym: Building Gyms from Videos, Bringing Skills to Robots", arXiv 2
 | Input | Single- or multi-view video. Intrinsics and poses are optional (estimated if missing). DROID: uses the recorded joint states. EgoDex: retargets hands to dual FR3 arms. | `input-and-retargeting.md` |
 | Its physics check | Actions run through MuJoCo actuators (teleporting and grasp welds are forbidden), staged model_import → kinematic_replay → contact_tests → native_task. The reported "simulation success" is **scored by an LLM judge** (action fidelity × task completion / 100), not by a fixed physics criterion. DROID, 12 scenes: sim success 80.88. | paper App. E, Table 1 |
 
-**Decision: not run.** Blockers on this box: no OpenAI key or Codex CLI (a new paid key needs your OK), no license (reuse rights are a question for Mellon), gated SAM 3, and ~5 GB of free disk for MoGe-3, Blender, SAM 3 and GraspNet together. Because its success number is LLM-judged, it is **not comparable** to SceneRig's physics replay criterion even if it ran. What we could use without running it: the no-teleport, staged-contact physics gate, as a design reference.
+**Decision: not run.** Blockers on this box: no OpenAI key or Codex CLI (a new paid key needs your OK), no license (reuse rights are a question for Mellon). (Gated SAM 3 and disk were also blockers on Saturday; as of Sunday night SAM 3 access is granted and 378 GB is free.) Because its success number is LLM-judged, it is **not comparable** to SceneRig's physics replay criterion even if it ran. What we could use without running it: the no-teleport, staged-contact physics gate, as a design reference.
 Subagent research, with the two decisive claims (no license; `codex exec`) re-checked by me. Paper text copy: scratchpad `r2g.txt` (not kept in the report folder).
 
 ## 7b. Real2Gym as a SceneRig fallback
