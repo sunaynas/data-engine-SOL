@@ -50,15 +50,17 @@ def parse_urdf(urdf):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene-dir", required=True, type=Path)
-    ap.add_argument("--img-idx", type=int, default=2)
-    ap.add_argument("--labels", required=True, help="JSON iter name -> label as seen in the frame (Nov 6 report)")
+    ap.add_argument("--img-idx", type=int, help="default: s5_scene/decomposition_frame.json (the frame SimFoundry used)")
+    ap.add_argument("--labels", help="JSON iter name -> label. Default (general pipeline): SimFoundry's own category")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    labels = json.loads(args.labels)
     sd = args.scene_dir
+    if args.img_idx is None:
+        args.img_idx = json.loads((sd / "s5_scene/decomposition_frame.json").read_text())["img_idx"]
     cam2world = np.load(sd / f"s4_frame/image_{args.img_idx}_cam2world.npy")
     info = json.loads((sd / "s11_sim/scene_objects_info.json").read_text())
+    labels = json.loads(args.labels) if args.labels else {oi["name"]: oi["category"].replace("_", " ") for oi in info.values()}
 
     objects, checks = [], []
     for idx, oi in sorted(info.items(), key=lambda kv: int(kv[0])):

@@ -81,10 +81,17 @@ def build_xml(spec, W, H, marker=None):
         b.append(f'<body name="o{i}" pos="{" ".join(map(str, o["init_pos"]))}" quat="{" ".join(map(str, o["init_quat_wxyz"]))}">'
                  f'<freejoint name="j{i}"/><inertial pos="{" ".join(map(str, o["inertial_pos"]))}" quat="{iq}" '
                  f'mass="{o["mass"]}" diaginertia="{" ".join(map(str, o["diaginertia"]))}"/>' + "".join(geoms) + "</body>")
+    bg = spec.get("background")  # visual-only background mesh (probes/g_background.py); absent in older specs
+    if bg:
+        a.append(f'<texture name="tbg" type="2d" file="{bg["texture"]}"/><material name="mbg" texture="tbg"/>'
+                 f'<mesh name="bg" file="{bg["obj"]}"/>')
     a.append("</asset>")
     sup = []
     for k, s in enumerate(spec.get("supports", [])):  # static colliders (SceneRig counter/walls)
-        sup.append(s["xml"])
+        # with a background mesh the colliders are physics only: moved to group 3 (hidden in renders)
+        sup.append(s["xml"].replace("<geom ", '<geom group="3" ', 1) if bg and 'group="' not in s["xml"] else s["xml"])
+    if bg:
+        sup.append('<geom name="background" type="mesh" mesh="bg" material="mbg" contype="0" conaffinity="0" group="1"/>')
     support = spec["support"]
     if support["type"] == "plane":
         sup.append(f'<geom name="support" type="plane" pos="0 0 {support["z"]}" size="3 3 0.1" rgba="0.55 0.5 0.45 1" friction="0.8 0.005 0.0001"/>')

@@ -2,8 +2,11 @@
 mesh, and level objects that are meant to rest flat. The visual mesh (and texture) is unchanged.
 
 Rules (fixed before any result was seen):
-  proxy   the visual mesh's oriented bounding box (trimesh, x visual_scale), one box. Objects whose label is in
-          --containers get an open tray instead: a base that is solid from the OBB bottom up to the mesh's floor (the
+  proxy   the visual mesh's oriented bounding box (trimesh, x visual_scale), one box. Containers get an open tray
+          instead. Container (default, from geometry, no labels): the mesh floor (below) lies at least
+          max(--cavity-min-m, --cavity-min-frac x height) under the box top, i.e. the main upward-facing inner surface
+          is sunk below the rim (a rack's deck, a wok's bottom); a solid object's main upward surface is its top.
+          (--containers LABEL ... switches to the old label list; not used by the general pipeline.) The tray is a base that is solid from the OBB bottom up to the mesh's floor (the
           1 cm height bin with the most upward-facing surface area in the inner 60% of the footprint, e.g. a rack's
           grid deck) + --wall/2, plus four --wall m walls on the side faces, full height (keeps the cavity open).
   level   the OBB axis closest to world z: if its tilt from vertical is <= --level-max-deg, the object is rotated
@@ -42,7 +45,9 @@ def rot_between(a, b):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path)
-    ap.add_argument("--containers", nargs="*", default=["dish rack", "wok", "frying pan (likely invented)"])
+    ap.add_argument("--containers", nargs="*", default=None, help="label list override; default: geometric test")
+    ap.add_argument("--cavity-min-m", type=float, default=0.02)
+    ap.add_argument("--cavity-min-frac", type=float, default=0.25)
     ap.add_argument("--wall", type=float, default=0.01)
     ap.add_argument("--level-max-deg", type=float, default=30.0)
     ap.add_argument("--no-level", action="store_true")
@@ -51,7 +56,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     spec = json.loads(args.spec.read_text())
     rep = {"rules": {"wall_m": args.wall, "level_max_deg": None if args.no_level else args.level_max_deg,
-                     "containers": args.containers}, "objects": {}}
+                     "containers": args.containers or "geometric",
+                     "cavity_min_m": args.cavity_min_m, "cavity_min_frac": args.cavity_min_frac}, "objects": {}}
     z = np.array([0, 0, 1.0])
     for i, o in enumerate(spec["objects"]):
         vs = o.get("visual_scale", 1.0)
@@ -78,26 +84,30 @@ def main():
         c = T[:3, 3]
         ax = T[:3, :3]
         boxes = []
-        container = o["label"] in args.containers
+        t = args.wall
+        half = e / 2
+        # floor height: along the down axis, the 1 cm bin with the most upward-facing visual surface area inside the
+        # inner 60% of the footprint (a rack's grid deck, a wok's bottom; a solid object's top); default = the box top
+        pts, fidx = trimesh.sample.sample_surface(mesh, 40000, seed=0)
+        loc = (pts - c) @ ax  # OBB-local coordinates
+        nl = mesh.face_normals[fidx] @ ax
+        others = [j for j in range(3) if j != k]
+        inner = np.all([np.abs(loc[:, j]) < 0.6 * half[j] for j in others], axis=0)
+        upf = inner & (-s_down * nl[:, k] > 0.9)  # normal points up in world
+        h = -s_down * loc[:, k]  # height above the box centre, world-up positive
+        floor_h = half[k]
+        if upf.sum() > 50:
+            bins = np.arange(-half[k], half[k] + 0.01, 0.01)
+            cnt, _ = np.histogram(h[upf], bins)
+            b = int(np.argmax(cnt))
+            floor_h = float(np.median(h[upf][(h[upf] >= bins[b]) & (h[upf] < bins[b + 1])]))
+        cavity = float(half[k] - floor_h)  # how far the floor is sunk below the box top
+        if args.containers is not None:
+            container = o["label"] in args.containers
+        else:
+            container = cavity >= max(args.cavity_min_m, args.cavity_min_frac * e[k])
         floor = None
         if container:
-            t = args.wall
-            half = e / 2
-            # floor height: along the down axis, the 1 cm bin with the most upward-facing visual surface area inside the
-            # inner 60% of the footprint (a rack's grid deck, a wok's bottom); default = the box bottom
-            pts, fidx = trimesh.sample.sample_surface(mesh, 40000, seed=0)
-            loc = (pts - c) @ ax  # OBB-local coordinates
-            nl = mesh.face_normals[fidx] @ ax
-            others = [j for j in range(3) if j != k]
-            inner = np.all([np.abs(loc[:, j]) < 0.6 * half[j] for j in others], axis=0)
-            upf = inner & (-s_down * nl[:, k] > 0.9)  # normal points up in world
-            h = -s_down * loc[:, k]  # height above the box centre, world-up positive
-            floor_h = -half[k]
-            if upf.sum() > 50:
-                bins = np.arange(-half[k], half[k] + 0.01, 0.01)
-                cnt, _ = np.histogram(h[upf], bins)
-                b = int(np.argmax(cnt))
-                floor_h = float(np.median(h[upf][(h[upf] >= bins[b]) & (h[upf] < bins[b + 1])]))
             floor = round(float(floor_h + half[k]), 4)  # above the box bottom
             hb = half.copy()
             hb[k] = (floor_h + half[k]) / 2 + t / 2  # solid from the box bottom up to the floor
@@ -116,7 +126,8 @@ def main():
         rep["objects"][f"o{i}"] = {"label": o["label"], "proxy": "open tray" if container else "box",
                                    "obb_extents_m": np.round(np.sort(e)[::-1], 4).tolist(),
                                    "up_axis_tilt_deg": round(tilt, 1), "levelled": levelled, "n_boxes": len(boxes),
-                                   "tray_floor_above_bottom_m": floor}
+                                   "tray_floor_above_bottom_m": floor,
+                                   "cavity_depth_m": round(cavity, 4), "height_m": round(float(e[k]), 4)}
         print(rep["objects"][f"o{i}"])
     (args.out / "scene_spec.json").write_text(json.dumps(spec, indent=1))
     (args.out / "proxies.json").write_text(json.dumps(rep, indent=1))

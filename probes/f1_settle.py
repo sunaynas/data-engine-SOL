@@ -87,7 +87,26 @@ def footprint_area(m, d, body):
     return float(np.prod(P[:, :2].max(0) - P[:, :2].min(0)))
 
 
-def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest"):
+DROP_STEP_M, DROP_MAX_M, UNSUPPORTED_M = 0.002, 1.0, 0.01
+
+
+def drop_to_contact(m, d, jadr_i, body, others):
+    """lower one body straight down in DROP_STEP_M steps until it would penetrate a body in `others` (0 = world);
+    it is left one step above that, i.e. resting within DROP_STEP_M. Returns the drop (m)."""
+    z0 = d.qpos[jadr_i + 2]
+    dz = 0.0
+    while dz < DROP_MAX_M:
+        d.qpos[jadr_i + 2] = z0 - (dz + DROP_STEP_M)
+        mujoco.mj_forward(m, d)
+        if deepest_contact(m, d, body, others)[1] is not None:
+            break
+        dz += DROP_STEP_M
+    d.qpos[jadr_i + 2] = z0 - dz
+    mujoco.mj_forward(m, d)
+    return dz
+
+
+def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest", max_push=None, drop=False):
     out.mkdir(parents=True, exist_ok=True)
     xml = build_xml(spec, W, H)
     # arena size only (thousands of box colliders overflow the default); no effect on the physics
@@ -117,7 +136,7 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
             p0 = q_spec[jadr[i]: jadr[i] + 3].copy()
             d.qpos[jadr[i]: jadr[i] + 7] = q_spec[jadr[i]: jadr[i] + 7]
             found, n_checked = None, 0
-            for r in RADII:
+            for r in (RADII if max_push is None else RADII[RADII <= max_push + 1e-9]):
                 for u in (DIRS if r > 0 else DIRS[:1]):
                     d.qpos[jadr[i]: jadr[i] + 3] = p0 + r * u
                     mujoco.mj_forward(m, d)
@@ -135,7 +154,15 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
             push[spec["objects"][i]["iter"]] = {"resolved": resolved, "translation_m": np.round(found, 4).tolist(),
                                                 "norm_m": round(float(np.linalg.norm(found)), 4), "poses_checked": n_checked,
                                                 "residual_depth_m": round(deepest_contact(m, d, bid[i], placed)[0], 5)}
+            if not resolved and max_push is not None:
+                push[spec["objects"][i]["iter"]]["flag"] = f"needs a push > {max_push} m (cap); left at its spec pose"
             placed.add(bid[i])
+        if drop:  # general rule for objects resting on something not reconstructed: lower onto what is below, flag
+            for i in sorted(range(n), key=lambda i: lowest_point_z(m, d, bid[i])):
+                dz = drop_to_contact(m, d, jadr[i], bid[i], {0, *[bid[j] for j in range(n) if j != i]})
+                e = push[spec["objects"][i]["iter"]]
+                e["drop_m"] = round(dz, 4)
+                e["unsupported_gt_1cm"] = dz > UNSUPPORTED_M
     mujoco.mj_forward(m, d)
     q_start = d.qpos.copy()
     pen_start = contacts_by_body(m, d)
@@ -177,7 +204,10 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
     def mean_iou(r):
         return round(float(sum(v["iou"] for v in r.values() if v["iou"] is not None) / len(ref)), 3)
 
-    res = {"variant": variant, "push_order": order_by if variant == "push" else None, "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
+    res = {"variant": variant, "push_order": order_by if variant == "push" else None,
+           "max_push_m": max_push, "drop_to_contact": drop,
+           "n_push_over_cap": sum(1 for v in push.values() if "flag" in v),
+           "n_unsupported_gt_1cm": sum(1 for v in push.values() if v.get("unsupported_gt_1cm")), "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
            "n_objects": n, "n_moved_gt_2cm_from_start": sum(r["moved_gt_2cm_from_start"] for r in rows),
            "n_moved_gt_2cm_from_spec": sum(r["moved_gt_2cm_from_spec"] for r in rows),
            "max_object_object_pen_at_start_mm": round(1000 * max(
@@ -205,6 +235,8 @@ def main():
     ap.add_argument("--bodies", required=True, help="JSON reference label -> body, as r4_iou.py")
     ap.add_argument("--ref", default="runs/r4-compare/ref_masks_960x540.npz")
     ap.add_argument("--order", choices=["lowest", "area"], default="lowest", help="push placement order")
+    ap.add_argument("--max-push", type=float, help="m; objects needing more stay at the spec pose, flagged")
+    ap.add_argument("--drop", action="store_true", help="after push: lower each object onto what is below it")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     spec = json.loads(args.spec.read_text())
@@ -212,7 +244,7 @@ def main():
     W, H = 448 * UP, 252 * UP
     for v in args.variants:
         res = run(spec, v, args.out / (v if args.order == "lowest" or v != "push" else "push_area"), W, H,
-                  json.loads(args.bodies), ref, order_by=args.order)
+                  json.loads(args.bodies), ref, order_by=args.order, max_push=args.max_push, drop=args.drop)
         print(v, json.dumps({k: res[k] for k in res if k not in ("objects", "iou_start", "iou_after_settle", "phys")}))
         for r in res["objects"]:
             print(" ", r["label"], r["max_pen_at_spec_pose_mm"], r["max_pen_at_start_mm"], r["push"] and r["push"]["norm_m"],

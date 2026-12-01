@@ -12,9 +12,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+# one fixed list for every scene (kitchens and tabletops alike); the Nov 23 list was written for EPIC frame 1096:
+# counter: countertop, kitchen counter, counter, sink, draining board; wall: backsplash, tiled wall, wall
 PROMPTS = {
-    "counter": ["countertop", "kitchen counter", "counter", "sink", "draining board"],
-    "wall": ["backsplash", "tiled wall", "wall"],
+    "counter": ["table", "desk", "countertop", "counter"],
+    "wall": ["wall", "backsplash"],
 }
 
 
