@@ -270,7 +270,7 @@ The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
 
 The figure shows the tray-base-at-box-bottom variant. In it the colander sinks below the rack's visual deck, which is what led to the floor rule.
 
-**Command and git SHA:** see the commit after `371076a`.
+**Command and git SHA:** `19516df`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/f5_proxies.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --out runs/f5-proxy-sam3/floor
 ```
