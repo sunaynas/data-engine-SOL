@@ -23,7 +23,7 @@ nice $PY "$P/r1_build_mjcf.py" --scene-dir "$SD" --out "$OUT/1_build" > "$OUT/1_
 nice $PY "$P/r3_env_fit.py" --base-run "$OUT/1_build" --masks "$MASKS" --out "$OUT/2_env" > "$OUT/2_env.log"
 nice $PY "$P/f1_snap.py" --env-spec "$OUT/2_env/scene_spec.json" --out "$OUT/3_snap" > "$OUT/3_snap.log"
 nice $PY "$P/f5_proxies.py" --spec "$OUT/3_snap/scene_spec.json" --out "$OUT/4_proxies" > "$OUT/4_proxies.log"
-nice $PY "$P/g_background.py" --spec "$OUT/4_proxies/scene_spec.json" --env-fit "$OUT/2_env/env_fit.json" --out "$OUT/5_bg" > "$OUT/5_bg.log"
+nice $PY "$P/g_background.py" --spec "$OUT/4_proxies/scene_spec.json" --env-fit "$OUT/2_env/env_fit.json" --masks "$MASKS" --out "$OUT/5_bg" > "$OUT/5_bg.log"
 EVAL=(--bodies '{}'); [[ -n "$BODIES" ]] && EVAL=(--bodies "$BODIES" --ref "$REF")
 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO_EGL_DEVICE_ID=1 nice $PY "$P/f1_settle.py" --spec "$OUT/5_bg/scene_spec.json" --variants push --order area --max-push 0.03 --drop \
   "${EVAL[@]}" --out "$OUT/6_settle" > "$OUT/6_settle.log"

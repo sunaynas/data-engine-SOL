@@ -17,6 +17,7 @@ from PIL import Image
 PROMPTS = {
     "counter": ["table", "desk", "countertop", "counter"],
     "wall": ["wall", "backsplash"],
+    "hand": ["hand", "arm"],  # the person: cut out of the background mesh (probes/g_background.py), never a support
 }
 
 

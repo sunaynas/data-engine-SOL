@@ -10,6 +10,8 @@ Input: a scene_spec.json with fitted supports (probes/r3_env_fit.py) and its env
             (depth discontinuity, e.g. an object edge against the wall).
   texture   the frame, upsampled to the stage-5 image resolution; inside the holes, SimFoundry's final object-removed
             image (s5_scene/post_object_removal/<last iter>.png), cropped as stage 8 crops its masks.
+  person    with --masks (r3_env_masks.py, key "hand"): hand/arm pixels are holes too (depth from the support planes);
+            their colour is filled by OpenCV inpainting (Telea, radius INPAINT_R px), since SimFoundry only erases objects.
   physics   none: the geom is contype 0 / conaffinity 0. Contacts stay with the fitted supports, which are hidden
             in renders when a background is present (r1_settle.build_xml).
 Writes <out>/background.obj, <out>/background.png, <out>/scene_spec.json (= input + "background"), background.json.
@@ -26,6 +28,7 @@ from scipy.ndimage import binary_dilation
 W0, H0 = 448, 252
 HOLE_DILATE_PX = 3
 EDGE_RATIO = 1.05
+INPAINT_R = 5
 
 
 def frame_crop_box(Wm, Hm):
@@ -44,6 +47,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path)
     ap.add_argument("--env-fit", required=True, type=Path)
+    ap.add_argument("--masks", type=Path, help="env_masks.npz with a 'hand' mask (optional)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -65,7 +69,13 @@ def main():
         mp = Image.open(f).convert("L")
         x0, y0, x1, y1 = frame_crop_box(*mp.size)
         hole |= np.asarray(mp.crop((x0, y0, x1, y1)).resize((W0, H0), Image.BILINEAR)) > 127
-    hole = binary_dilation(hole, iterations=HOLE_DILATE_PX)
+    person = np.zeros((H0, W0), bool)
+    if args.masks:
+        mz = np.load(args.masks)
+        if "hand" in mz.files:
+            person = np.asarray(Image.fromarray(mz["hand"].astype(np.uint8) * 255).resize((W0, H0), Image.BILINEAR)) > 127
+            person = binary_dilation(person, iterations=HOLE_DILATE_PX)
+    hole = binary_dilation(hole, iterations=HOLE_DILATE_PX) | person
 
     # rays (camera frame) and support planes (world -> camera)
     uu, vv = np.meshgrid(np.arange(W0), np.arange(H0))
@@ -104,7 +114,11 @@ def main():
     Wt, Ht = inp.size
     raw = Image.open(sd / "s3_ground/raw_img.png").convert("RGB").resize((Wt, Ht), Image.BICUBIC)
     hole_t = np.asarray(Image.fromarray(hole.astype(np.uint8) * 255).resize((Wt, Ht), Image.NEAREST)) > 127
-    tex = np.where(hole_t[..., None], np.asarray(inp), np.asarray(raw))
+    tex = np.where(hole_t[..., None], np.asarray(inp), np.asarray(raw)).astype(np.uint8)
+    if person.any():
+        import cv2
+        person_t = np.asarray(Image.fromarray(person.astype(np.uint8) * 255).resize((Wt, Ht), Image.NEAREST))
+        tex = cv2.inpaint(tex, person_t, INPAINT_R, cv2.INPAINT_TELEA)
     Image.fromarray(tex.astype(np.uint8)).save(args.out / "background.png")
 
     # OBJ with per-vertex texcoords at pixel centres (v measured from the bottom, OBJ convention)
@@ -118,7 +132,7 @@ def main():
                           "texture": str((args.out / "background.png").resolve()), "probe": "g_background.py"}
     (args.out / "scene_spec.json").write_text(json.dumps(spec, indent=1))
     rep = {"n_vertices": int(len(Pw)), "n_faces": int(len(F)), "faces_dropped_discontinuity": int((~keep).sum()),
-           "hole_px": int(hv.sum()), "hole_px_filled_from_planes": int(filled.sum()),
+           "hole_px": int(hv.sum()), "person_px": int(person.sum()), "hole_px_filled_from_planes": int(filled.sum()),
            "planes": [p[2] for p in planes], "texture_wh": [Wt, Ht], "hole_dilate_px": HOLE_DILATE_PX,
            "edge_ratio": EDGE_RATIO, "removed_image": f"s5_scene/post_object_removal/{iters[-1].name}"}
     (args.out / "background.json").write_text(json.dumps(rep, indent=1))
