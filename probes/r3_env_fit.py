@@ -172,6 +172,9 @@ def main():
     ap.add_argument("--back-strip", type=float, default=0.12, help="m, assumed counter strip in front of each wall")
     ap.add_argument("--floor-min-drop", type=float, default=0.4, help="m below the counter where floor points are searched")
     ap.add_argument("--min-shelf-pts", type=int, default=2000)
+    ap.add_argument("--support-from-depth", action="store_true",
+                    help="horizontal supports from every depth point not under an object (stage-5 masks) or the person "
+                         "(masks 'hand'), instead of a SAM 3 counter mask (general pipeline)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -197,6 +200,21 @@ def main():
         inside = (uv[:, 0] >= 0) & (uv[:, 0] < Wm) & (uv[:, 1] >= 0) & (uv[:, 1] < Hm)
         for k in in_mask:
             in_mask[k] = inside & mz[k][vi, ui]
+        if args.support_from_depth:
+            from PIL import Image
+            from scipy.ndimage import binary_dilation
+            from g_background import frame_crop_box
+            excl = np.zeros((252, 448), bool)
+            for f in (sd / "s5_scene/removal_mask").glob("iter_*.png"):
+                mp = Image.open(f).convert("L")
+                excl |= np.asarray(mp.crop(frame_crop_box(*mp.size)).resize((448, 252), Image.BILINEAR)) > 127
+            if "hand" in mz.files:
+                excl |= np.asarray(Image.fromarray(mz["hand"].astype(np.uint8) * 255).resize((448, 252), Image.BILINEAR)) > 127
+            excl = binary_dilation(excl, iterations=3)
+            u4 = np.clip(np.round(uvz[:, 0] / uvz[:, 2]).astype(int), 0, 447)
+            v4 = np.clip(np.round(uvz[:, 1] / uvz[:, 2]).astype(int), 0, 251)
+            in_mask["counter"] = ~excl[v4, u4]
+            fit["support_from_depth"] = {"excluded_px_objects_and_person": int(excl.sum())}
         fit["masks"] = {"file": str(args.masks), "points_in_counter_mask": int(in_mask["counter"].sum()),
                         "points_in_wall_mask": int(in_mask["wall"].sum())}
 

@@ -5,7 +5,8 @@
 #
 # Usage: g_pipeline.sh <simfoundry_scene_dir> <env_masks.npz> <out_dir> [<iou_bodies_json> <iou_ref_npz>]
 #   1 build     r1_build_mjcf.py   objects + poses from stage 11/8; labels = SimFoundry categories; frame = stage 5's
-#   2 env       r3_env_fit.py      counter / wall / floor box colliders from the frame depth (default constants)
+#   2 env       r3_env_fit.py      counter / shelf / wall / floor box colliders from the frame depth; horizontal supports
+#                                  from all depth not under an object or the person (no counter prompt)
 #   3 snap      f1_snap.py         each object re-fitted to the same frame depth inside its stage-5 mask
 #   4 proxies   f5_proxies.py      box / open-tray colliders under the visual mesh; containers by geometry; levelling
 #   5 bg        g_background.py    visual-only background mesh from the frame depth (holes: support planes)
@@ -20,7 +21,7 @@ mkdir -p "$OUT"
 git -C "$P" rev-parse HEAD > "$OUT/git_sha.txt"
 git -C "$P" status --porcelain -- . >> "$OUT/git_sha.txt"
 nice $PY "$P/r1_build_mjcf.py" --scene-dir "$SD" --out "$OUT/1_build" > "$OUT/1_build.log"
-nice $PY "$P/r3_env_fit.py" --base-run "$OUT/1_build" --masks "$MASKS" --out "$OUT/2_env" > "$OUT/2_env.log"
+nice $PY "$P/r3_env_fit.py" --base-run "$OUT/1_build" --masks "$MASKS" --support-from-depth --out "$OUT/2_env" > "$OUT/2_env.log"
 nice $PY "$P/f1_snap.py" --env-spec "$OUT/2_env/scene_spec.json" --out "$OUT/3_snap" > "$OUT/3_snap.log"
 nice $PY "$P/f5_proxies.py" --spec "$OUT/3_snap/scene_spec.json" --out "$OUT/4_proxies" > "$OUT/4_proxies.log"
 nice $PY "$P/g_background.py" --spec "$OUT/4_proxies/scene_spec.json" --env-fit "$OUT/2_env/env_fit.json" --masks "$MASKS" --out "$OUT/5_bg" > "$OUT/5_bg.log"
