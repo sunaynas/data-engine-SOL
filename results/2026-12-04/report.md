@@ -399,9 +399,9 @@ bash probes/g_pipeline.sh ~/vla-recon/repos/SimFoundry/Data/clip_A_task_general 
 - **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
 
 ## Blocked
-- **Item 6, FLUX.1-Kontext-dev:** HF gate marked NO. Not requested, nothing downloaded.
+- **Item 6, FLUX.1-Kontext-dev:** unblocked Tue: you accepted the gate and approved the download (32 GB, diffusers parts only). Used in §6d.
 - **Item 7, SceneRig:** SAM 3D Objects gate NO and Isaac Sim EULA NO. Not installed, nothing downloaded. SceneRig needs Isaac Sim even for preprocessing (last week §3).
-- **Downloads in step 1:** none started, since no approval was YES.
+- **Downloads:** FLUX.1-Kontext-dev, 32 GB (Tue, approved). Nothing else.
 
 ## Cost and compute
 - **Paid calls: 0.** Gemini spend $0.00, so there is no ledger this week.
