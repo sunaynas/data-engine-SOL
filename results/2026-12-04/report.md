@@ -15,10 +15,11 @@ Status as of **2026-11-30 (Mon) night**. This is a living document, and the stat
 | 1+2 | Combined | **done** | SAM 3 scene: max object–object overlap 24.6 → 13.9 mm; still 4/4 move. | §2 |
 | 3 | Size prior instead of stereo | **done, fails** | PennPAL plate: s = 0.99 against stereo 0.86, position error 10.1 → 9.5 cm, gripper still 19.8 cm from the tape. RAIL (toy objects): s = 1.14 / 2.69 where the calibration says 0.69. EPIC: s = 1.20 / 1.22 where the snap says 1.43 / 0.90. | §3 |
 | 4 | Sim gripper drops the object | **done, not fixed** | Default gripper: per-finger contact force peaks at **1,427 N**, 6× the 2F-85 maximum of 235 N; the tape is squeezed out at 4.1 m/s. 10 variants (force limit, friction, condim, noslip): **0 plain successes**. The in-spec grips (153–158 N max) don't lift the tape, and 4/10 runs eject the tape or go unstable. | §4 |
-| 5 | Background mesh | **not run** (time) | | Not run |
+| 5 | Background mesh | **done (visual only)** | Textured mesh from the frame's per-pixel depth; hidden regions filled from the counter/wall planes and SimFoundry's object-removed image. Lines up with the frame from the input camera. Not yet removed: the person's arm (no hand mask), and black seams at depth jumps. | §6c |
 | 6 | FLUX for image editing | **blocked** (FLUX gate: NO) | | Blocked |
 | 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
 | **6b** | **Collision proxies + levelling (added Mon night, after Fixes 1–4)** | **done; the stand-in scene settles** | Stand-in: **1/6** objects move > 2 cm after placement (last week 5/6); only the invented frying pan moves. SAM 3: 2/4 (last week 4/4): the colander's support, the wok, was not reconstructed, and the board slides 5 cm. SAM 3 IoU after the settle **0.436** (last week 0.166). The visual meshes are unchanged. | §6b |
+| **6c** | **General pipeline, no per-scene inputs (added Tue)** | **done on EPIC 1096; GPU steps waiting** | Same code and constants for every scene. EPIC 1096 (SAM 3 scene): **2/4** move > 2 cm after placement (last week 4/4); IoU start / after **0.463 / 0.266** (last week 0.502 / 0.166). The two that move are flagged, not hidden: SimFoundry's colander mesh (fused with the missed wok, snapped to 1.43×) starts 209 mm inside the rack, beyond the 3 cm push cap. Upstream SimFoundry still ran with hand-typed arguments; rerun with defaults needs the GPU. | §6c |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -284,8 +285,63 @@ The stand-in uses the same commands with `runs/r3-env/r1-simfoundry-mjcf`, `runs
 - Limit the push-out (e.g. ≤ 3 cm) and report any object that needs more, rather than moving it far.
 - Visual-only background mesh (item 5) for the look.
 
+## 6c. General pipeline: no per-scene inputs (added Tue, after §6b)
+
+**Why.** The goal is every EgoDex video, not this frame. An audit found per-scene choices in the chain:
+
+| Where | Per-scene choice (until now) | Now |
+|---|---|---|
+| SimFoundry stage 5 | `force_categories=[spatula, colander, wok, dish rack, cutting board, rice cooker]`, `end_iter=6`, `boundary_proportion=null` | **not yet changed**: SimFoundry defaults (`null` / `null` / per config) need a GPU rerun, see Not run |
+| SimFoundry stage 3 | `floor_categories=[counter]`, `floor_threshold=0.3` | **not yet changed**: defaults `[desk, table, counter]`, `0.5`; same rerun |
+| `r1_build_mjcf.py` | hand-typed `--labels` per object | SimFoundry's own category; frame index read from stage 5 |
+| `r3_env_masks.py` | prompts written for this kitchen ("sink", "draining board", "tiled wall") | one list for every scene: counter `table, desk, countertop, counter`; wall `wall, backsplash`. **Masks not yet regenerated** (SAM 3, GPU); this run still uses last week's masks |
+| `f5_proxies.py` | container = label in `[dish rack, wok, frying pan]` | container = the main upward-facing inner surface lies ≥ max(2 cm, 25% of height) below the top (rule fixed before running) |
+| `f1_settle.py` push-out | unbounded (up to 19.5 cm) | cap 3 cm; an object that needs more is left in place and flagged |
+| missing supports | "recover the wok" (scene-specific) | every object is lowered straight down onto whatever is below it; drops > 1 cm are flagged |
+| background | none | `g_background.py`, visual only |
+
+Kept as global constants (same for every scene): 2 cm moved threshold, 2 s settle, physics settings, snap `--min-pts 200`, levelling ≤ 30°, `r3_env_fit` defaults including the 12 cm counter strip in front of each wall (an assumption, not observed). The evaluation inputs (reference masks, label→body map for IoU) are per scene but do not feed back into any step.
+
+**Background** (`probes/g_background.py`):
+- One vertex per pixel from `s4_frame/image_<idx>_pc_raw.ply`, which is pixel-ordered (checked in code).
+- Pixels under any object (stage-5 masks, dilated 3 px): the camera ray is intersected with the fitted counter and wall planes (nearest hit). EPIC 1096: 19,056 pixels, all filled.
+- Triangles across depth jumps (> 5%) dropped: 6,773 of 224,394.
+- Texture: the frame, and inside the holes SimFoundry's final object-removed image.
+- Visual only (no contacts); the box colliders are hidden in renders when a background is present.
+- Check: with and without the background, every displacement and flag is identical; IoU at start 0.463 vs 0.440 (the background now occludes object parts that sit inside the wall or counter).
+
+**Rendering moved to the CPU** (Mesa llvmpipe via EGL, device 1) so the settle never uses the shared GPU. Check: §6b's SAM 3 run re-rendered on the CPU gives the same numbers (IoU 0.338 / 0.436, 2 moved, identical displacements).
+
+**Result, EPIC 1096 (SAM 3 scene), same frame, physics and IoU probe as last week:**
+
+| | **last week** (raw) | §6b (per-scene container list, uncapped push) | **general pipeline** |
+|---|---|---|---|
+| moved > 2 cm after placement | 4/4 | 2/4 | **2/4** |
+| moved > 2 cm from the reconstructed pose | 4/4 | 4/4 | **3/4** |
+| mean IoU at start / after settle (5 refs) | 0.502 / 0.166 | 0.338 / 0.436 | **0.463 / 0.266** |
+| flagged: push > 3 cm needed | — | — | 2 (colander, rack) |
+| flagged: unsupported, dropped > 1 cm | — | — | 1 (board, 5.0 cm) |
+
+Per object (general pipeline): colander 20.0 cm, 123° (flagged); dish rack 10.3 cm (flagged); cutting board 0.2 cm after a 5.0 cm drop; rice cooker 0.04 cm.
+
+Container test: dish rack = tray (cavity 6.1 cm of 15.5 cm). Colander = box (cavity 2.1 cm of 17.4 cm; threshold 4.4 cm). Rice cooker, board = box.
+
+**What the failure is.** SimFoundry's "colander" mesh includes the wok it sits on (the wok was never detected separately). The snap scales it 1.43× (the same as Fix 1A) because its mask covers the wok's pixels. It then starts 209 mm inside the rack and 26 mm into the counter, tilted 40°. Nothing downstream can fix that without moving it far; the pipeline now flags it instead of pushing it 9–12 cm. This is the reconstruction (detection) step, not physics.
+
+**Figure:** `figures/g1_general_before_after_input.jpg` (frame | last week after settle | general start | general after). **Videos:** `videos/g1_general_settle_{input,oblique}.mp4`. **Data:** `data/g1/`.
+
+**Command and git SHA:** `11b8c67`. Steps 1–5 as in `probes/g_pipeline.sh`; the settle:
+```bash
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO_EGL_DEVICE_ID=1 ~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/g1-epic1096-sam3/5_bg/scene_spec.json --variants push --order area --max-push 0.03 --drop --bodies '{"colander":"o0","dish rack":"o1","cutting board":"o2","rice cooker":"o3"}' --out runs/g1-epic1096-sam3/6_settle
+```
+
+**Still per-scene, waiting for the GPU** (someone else's jobs held it at 99–100% all evening):
+1. SimFoundry stages 3–12 with default arguments (no object list, default floor categories) into a new scene dir, `SPEND_CAP=1.00`, cached Gemini responses reused. Last week's run of this scene cost $1.60, so the cap may stop it mid-run.
+2. Environment masks with the fixed prompt list (SAM 3).
+3. A hand/arm mask (SAM 3, "hand", "arm") added to the background holes so the person is not baked into the background.
+
 ## Not run
-- **Fix 5, background mesh:** not run. Time went to Fixes 1–4.
+- **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.
 - **Task 2 RoboCasa swap + scripted grasp:** the condition (board ≤ 2 cm) was not met in any variant. Best: 6.2 cm, upright.
 - **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
