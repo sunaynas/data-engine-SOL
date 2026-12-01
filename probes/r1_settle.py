@@ -72,6 +72,9 @@ def build_xml(spec, W, H, marker=None):
                  + (f'material="m{i}"' if o.get("texture") else 'rgba="0.7 0.7 0.7 1"') + '/>']
         geoms += [f'<geom name="o{i}_h{j}" type="mesh" mesh="h{i}_{j}" group="3" rgba="1 0 0 0.3" '
                   f'friction="{fr} 0.005 0.0001"/>' for j in range(len(o["hulls"]))]
+        # optional box colliders (probes/f2_collision.py --method boxes), in the object's mesh frame; absent in older specs
+        geoms += [f'<geom name="o{i}_b{j}" type="box" pos="{" ".join(map(str, bx["pos"]))}" size="{" ".join(map(str, bx["half"]))}" '
+                  f'group="3" rgba="0 0 1 0.3" friction="{fr} 0.005 0.0001"/>' for j, bx in enumerate(o.get("collision_boxes", []))]
         iq = " ".join(map(str, o["inertial_quat_wxyz"]))
         b.append(f'<body name="o{i}" pos="{" ".join(map(str, o["init_pos"]))}" quat="{" ".join(map(str, o["init_quat_wxyz"]))}">'
                  f'<freejoint name="j{i}"/><inertial pos="{" ".join(map(str, o["inertial_pos"]))}" quat="{iq}" '

@@ -148,6 +148,12 @@ def main():
     ap.add_argument("--assist", default="none", help='"none" or "weld": attach the object to the hand (kinematically) while '
                     'the gripper is commanded closed and both fingers touch it; released when the command opens')
     ap.add_argument("--scale", default="none", help='"none", "grasp" (calibrate from the recorded grasp), or a number')
+    # Fix 4 (Dec 4) gripper physics; defaults = robosuite's model unchanged (position actuators kp 20, no force limit)
+    ap.add_argument("--grip-kp", type=float, default=None, help="position-actuator gain for both finger actuators")
+    ap.add_argument("--grip-force", type=float, default=None, help="actuator force (joint torque, N m) limit, +-value")
+    ap.add_argument("--pad-friction", default=None, help='"slide torsion roll" for finger pad and tip geoms')
+    ap.add_argument("--pad-condim", type=int, default=None, help="condim for finger pad and tip geoms (3, 4 or 6)")
+    ap.add_argument("--noslip", type=int, default=None, help="opt.noslip_iterations")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -172,8 +178,41 @@ def main():
         spec = scale_spec(spec, scale_info["s"])
     m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"])
     (args.out / "model.xml").write_text(xml)
+    an0 = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
+    gacts = [i for i, n in enumerate(an0) if "finger_1" in n or "finger_2" in n]
+    gn0 = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
+    pads = [g for g, n in enumerate(gn0) if n.endswith("fingerpad_collision") or n.endswith("fingertip_collision")]
+    gripper = {"kp": [float(m.actuator_gainprm[a, 0]) for a in gacts],
+               "forcelimited": [int(m.actuator_forcelimited[a]) for a in gacts],
+               "forcerange": [m.actuator_forcerange[a].tolist() for a in gacts],
+               "pad_geoms": [gn0[g] for g in pads], "pad_friction_default": m.geom_friction[pads[0]].tolist(),
+               "pad_condim_default": int(m.geom_condim[pads[0]]), "noslip_default": int(m.opt.noslip_iterations)}
+    assert len(gacts) == 2 and len(pads) == 4, (an0, gripper)
+    if args.grip_kp is not None:  # position actuator: gain = kp, bias = [0, -kp, -kv]
+        for a in gacts:
+            m.actuator_gainprm[a, 0] = args.grip_kp
+            m.actuator_biasprm[a, 1] = -args.grip_kp
+    if args.grip_force is not None:
+        for a in gacts:
+            m.actuator_forcelimited[a] = 1
+            m.actuator_forcerange[a] = [-args.grip_force, args.grip_force]
+    if args.pad_friction is not None:
+        m.geom_friction[pads] = [float(x) for x in args.pad_friction.split()]
+    if args.pad_condim is not None:
+        m.geom_condim[pads] = args.pad_condim
+    if args.noslip is not None:
+        m.opt.noslip_iterations = args.noslip
+    gripper["applied"] = {"kp": args.grip_kp, "force_limit_Nm": args.grip_force, "pad_friction": args.pad_friction,
+                          "pad_condim": args.pad_condim, "noslip_iterations": args.noslip}
     d = mujoco.MjData(m)
     assist = {"mode": args.assist, "engaged_step": None, "released_step": None}
+    gn = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
+    bn = names(m, mujoco.mjtObj.mjOBJ_BODY, m.nbody)
+    # robosuite Robotiq85 bodies are gripper0_left_* / gripper0_right_*; finger geoms carry "finger" in their name
+    core = [bn[m.geom_bodyid[g]].split("gripper0_")[-1] if "gripper0_" in bn[m.geom_bodyid[g]] else "" for g in range(m.ngeom)]
+    fingers = {side: {g for g in range(m.ngeom) if core[g].startswith(side) and "finger" in gn[g]
+                      and m.geom_contype[g] != 0} for side in ("left", "right")}
+    assert fingers["left"] and fingers["right"], core
     if args.assist == "weld":
         site_ = next(i for i in range(m.nsite) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_SITE, i) or "").endswith("grip_site"))
         b_hand = int(m.site_bodyid[site_])
@@ -182,13 +221,6 @@ def main():
         og = np.arange(m.body_geomadr[bo_], m.body_geomadr[bo_] + m.body_geomnum[bo_])
         att = {"rel": None, "contype": m.geom_contype[og].copy(), "conaff": m.geom_conaffinity[og].copy()}
         assist["method"] = "kinematic attach (object pose set from the hand every step, its contacts off while held)"
-        gn = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
-        bn = names(m, mujoco.mjtObj.mjOBJ_BODY, m.nbody)
-        # robosuite Robotiq85 bodies are gripper0_left_* / gripper0_right_*; finger geoms carry "finger" in their name
-        core = [bn[m.geom_bodyid[g]].split("gripper0_")[-1] if "gripper0_" in bn[m.geom_bodyid[g]] else "" for g in range(m.ngeom)]
-        fingers = {side: {g for g in range(m.ngeom) if core[g].startswith(side) and "finger" in gn[g]
-                          and m.geom_contype[g] != 0} for side in ("left", "right")}
-        assert fingers["left"] and fingers["right"], core
         assist["finger_geoms"] = {s: sorted(gn[g] for g in v) for s, v in fingers.items()}
 
     def pose(b):
@@ -275,6 +307,19 @@ def main():
     p_obj1, p_con1 = d.xipos[bo].copy(), d.xipos[bc].copy()
     grab(0)
 
+    grip_log, vmax, fbuf = [], [0.0], np.zeros(6)
+
+    def finger_force(body):
+        """summed contact normal force (N) of the left and right finger geoms on `body`."""
+        out = [0.0, 0.0]
+        for ci in range(d.ncon):
+            c = d.contact[ci]
+            for k_s, side in enumerate(("left", "right")):
+                if (c.geom1 in fingers[side] and m.geom_bodyid[c.geom2] == body) or (c.geom2 in fingers[side] and m.geom_bodyid[c.geom1] == body):
+                    mujoco.mj_contactForce(m, d, ci, fbuf)
+                    out[k_s] += abs(float(fbuf[0]))
+        return out
+
     obj_traj, site_traj = [d.xipos[bo].copy()], [d.site_xpos[grip_site].copy()]
     for k in range(T - 1):
         qd = (q[k + 1] - q[k]) * HZ
@@ -285,6 +330,10 @@ def main():
             d.ctrl[grip_act] = GRIP_SCALE * (1.0 if (args.grip == "binary" and gk > 0.5) else gk)
             mujoco.mj_step(m, d)
             update_assist(k, gk)
+            f_side = finger_force(bo)
+            if f_side[0] > 0 and f_side[1] > 0:
+                grip_log.append((k, f_side[0], f_side[1]))
+            vmax[0] = max(vmax[0], float(np.linalg.norm(d.cvel[bo][3:])))
         obj_traj.append(d.xipos[bo].copy())
         site_traj.append(d.site_xpos[grip_site].copy())
         grab(k + 1)
@@ -316,6 +365,13 @@ def main():
         "object_final_com_world_m": c.round(4).tolist(),
         "centroid_in_container_xy": inside_xy, "centroid_in_container_z": inside_z,
         "success": inside_xy and inside_z,
+        "gripper": gripper,
+        "grip_force_N": None if not grip_log else {
+            "n_substeps_both_fingers_touching": len(grip_log), "first_step": int(grip_log[0][0]), "last_step": int(grip_log[-1][0]),
+            "median_per_finger": round(float(np.median([min(a, b) for _, a, b in grip_log])), 1),
+            "max_per_finger": round(float(max(max(a, b) for _, a, b in grip_log)), 1),
+            "p95_per_finger": round(float(np.percentile([max(a, b) for _, a, b in grip_log], 95)), 1)},
+        "object_max_speed_mps": round(vmax[0], 3),
         "recorded_ee_vs_sim_grip_site_mean_m": round(float(np.linalg.norm(site_base - ee_rec, axis=1).mean()), 4),
     }
     imageio.mimwrite(args.out / "replay_real_vs_sim.mp4", frames, fps=HZ, macro_block_size=1)
