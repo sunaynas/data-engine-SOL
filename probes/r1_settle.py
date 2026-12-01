@@ -74,6 +74,8 @@ def build_xml(spec, W, H, marker=None):
                   f'friction="{fr} 0.005 0.0001"/>' for j in range(len(o["hulls"]))]
         # optional box colliders (probes/f2_collision.py --method boxes), in the object's mesh frame; absent in older specs
         geoms += [f'<geom name="o{i}_b{j}" type="box" pos="{" ".join(map(str, bx["pos"]))}" size="{" ".join(map(str, bx["half"]))}" '
+                  + (f'quat="{" ".join(map(str, bx["quat"]))}" ' if "quat" in bx else "")
+                  +
                   f'group="3" rgba="0 0 1 0.3" friction="{fr} 0.005 0.0001"/>' for j, bx in enumerate(o.get("collision_boxes", []))]
         iq = " ".join(map(str, o["inertial_quat_wxyz"]))
         b.append(f'<body name="o{i}" pos="{" ".join(map(str, o["init_pos"]))}" quat="{" ".join(map(str, o["init_quat_wxyz"]))}">'

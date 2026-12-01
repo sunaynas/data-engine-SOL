@@ -69,7 +69,25 @@ def deepest_contact(m, d, body, allowed):
     return best
 
 
-def run(spec, variant, out, W, H, bodies_iou, ref, record=True):
+def footprint_area(m, d, body):
+    """area of the world-xy bounding box of a body's collision geoms (mesh vertices; box corners)."""
+    pts = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] != body or (m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0):
+            continue
+        Rg = d.geom_xmat[g].reshape(3, 3)
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            mid = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        else:
+            h = m.geom_size[g]
+            v = h * np.array([[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
+        pts.append(v @ Rg.T + d.geom_xpos[g])
+    P = np.concatenate(pts)
+    return float(np.prod(P[:, :2].max(0) - P[:, :2].min(0)))
+
+
+def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest"):
     out.mkdir(parents=True, exist_ok=True)
     xml = build_xml(spec, W, H)
     # arena size only (thousands of box colliders overflow the default); no effect on the physics
@@ -87,7 +105,11 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True):
     low0 = [lowest_point_z(m, d, b) for b in bid]
     push = {}
     if variant == "push":
-        order = sorted(range(n), key=lambda i: low0[i])
+        if order_by == "area":  # supports first: largest xy footprint placed first
+            area0 = [footprint_area(m, d, b) for b in bid]
+            order = sorted(range(n), key=lambda i: -area0[i])
+        else:
+            order = sorted(range(n), key=lambda i: low0[i])
         for k, i in enumerate(order):
             d.qpos[jadr[i]: jadr[i] + 3] = [50.0 + 5 * k, 50.0, 5.0]
         placed = {0}
@@ -155,7 +177,7 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True):
     def mean_iou(r):
         return round(float(sum(v["iou"] for v in r.values() if v["iou"] is not None) / len(ref)), 3)
 
-    res = {"variant": variant, "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
+    res = {"variant": variant, "push_order": order_by if variant == "push" else None, "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
            "n_objects": n, "n_moved_gt_2cm_from_start": sum(r["moved_gt_2cm_from_start"] for r in rows),
            "n_moved_gt_2cm_from_spec": sum(r["moved_gt_2cm_from_spec"] for r in rows),
            "max_object_object_pen_at_start_mm": round(1000 * max(
@@ -182,13 +204,15 @@ def main():
     ap.add_argument("--variants", nargs="+", default=["raw"])
     ap.add_argument("--bodies", required=True, help="JSON reference label -> body, as r4_iou.py")
     ap.add_argument("--ref", default="runs/r4-compare/ref_masks_960x540.npz")
+    ap.add_argument("--order", choices=["lowest", "area"], default="lowest", help="push placement order")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     spec = json.loads(args.spec.read_text())
     ref = dict(np.load(args.ref))
     W, H = 448 * UP, 252 * UP
     for v in args.variants:
-        res = run(spec, v, args.out / v, W, H, json.loads(args.bodies), ref)
+        res = run(spec, v, args.out / (v if args.order == "lowest" or v != "push" else "push_area"), W, H,
+                  json.loads(args.bodies), ref, order_by=args.order)
         print(v, json.dumps({k: res[k] for k in res if k not in ("objects", "iou_start", "iou_after_settle", "phys")}))
         for r in res["objects"]:
             print(" ", r["label"], r["max_pen_at_spec_pose_mm"], r["max_pen_at_start_mm"], r["push"] and r["push"]["norm_m"],

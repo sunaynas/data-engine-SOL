@@ -18,6 +18,7 @@ Status as of **2026-11-30 (Mon) night**. This is a living document, and the stat
 | 5 | Background mesh | **not run** (time) | | Not run |
 | 6 | FLUX for image editing | **blocked** (FLUX gate: NO) | | Blocked |
 | 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
+| **6b** | **Collision proxies + levelling (added Mon night, after Fixes 1–4)** | **done; the stand-in scene settles** | Stand-in: **1/6** objects move > 2 cm after placement (last week 5/6); only the invented frying pan moves. SAM 3: 2/4 (last week 4/4): the colander's support, the wok, was not reconstructed, and the board slides 5 cm. SAM 3 IoU after the settle **0.436** (last week 0.166). The visual meshes are unchanged. | §6b |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -236,6 +237,53 @@ The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
 ~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip binary [--grip-kp 100] [--grip-force F] [--pad-friction "s t r"] [--pad-condim 6] [--noslip 10] --out runs/f4/P-<variant>
 ```
 
+## 6b. Keep the reconstructed look, give physics simple shapes (added after Fixes 1–4)
+
+**Idea.** Fixes 1–4 tried to make the generated meshes physically correct and failed. We need the reconstructed meshes for visual diversity, but the physics doesn't have to use them. Each object keeps its SimFoundry visual mesh and texture, and gets a simple collision proxy fitted to that mesh (`probes/f5_proxies.py`).
+
+**Rules** (fixed before running):
+- **Proxy:** the oriented box of the visual mesh.
+- **Containers** (dish rack, wok, frying pan): an open tray instead. The base is solid up to the mesh's own floor: the 1 cm height bin with the most upward-facing surface in the inner 60% of the footprint. For the SAM 3 rack that is its grid deck, 11.8 cm above its bottom. The tray has 1 cm side walls.
+- **Levelling:** an object whose box axis nearest vertical is within 30° of vertical is rotated about its centre of mass to make that axis vertical. Mass is unchanged. Not levelled: the colander (40–43°) and the frying pan (32°).
+- **Push-out:** §1's minimal-translation push-out, placing the largest footprint first so that supports are placed before what they hold (`f1_settle.py --order area`).
+- **Physics:** the same 2 s settle and physics as every other table.
+
+| | SAM 3 scene: **last week** | SAM 3: proxies + push-out (tray base at box bottom) | **SAM 3: proxies + push-out (tray floor at mesh floor)** | stand-in: **last week** | **stand-in: proxies + push-out (floor, supports first)** |
+|---|---|---|---|---|---|
+| moved > 2 cm during the settle | **4/4** | 2/4 | 2/4 | **5/6** | **1/6** |
+| moved > 2 cm from the reconstructed pose (incl. the push) | 4/4 | 3/4 | 3/4 | 5/6 | 3/6 |
+| displacement in the settle: rack / rice cooker / board / colander (cm) | 3.2 / 81.0 / 6.3 / 7.0 | 0.1 / 0.2 / 2.25 / 12.5 | 0.9 / 0.2 / 5.0 / 9.0 | 0.8 / 3.6 / 7.9 / 6.9 | 0.8 / 0.15 / 1.9 / 1.96 |
+| stand-in only: wok / invented frying pan (cm) | | | | 2.9 / 5.1 | 2.0 / 5.5 |
+| push-out translation, max (cm) | — | 3.1 (rack) | 8.9 (colander) | — | 19.5 (frying pan); wok 10.9, colander 6.9 |
+| mask IoU, start / after (mean over 5 refs) | 0.502 / 0.166 | 0.467 / 0.326 | 0.338 / **0.436** | 0.582 / 0.428 | 0.454 / **0.459** |
+| settle physics time (s) | 0.08 | 0.03 | 0.03 | 0.44 | 0.05 |
+
+**Reading.**
+- With simple shapes, **the rice cooker, rack and board no longer fall or slide off**. The rice cooker's rounded generated bottom no longer matters; it moves 0.2 cm instead of 81 cm.
+- In the stand-in scene, where the wok was reconstructed, the nested stack (rack, wok, colander) holds within 2 cm.
+- **In the SAM 3 scene the colander still falls.** It rests on the wok in the real frame, and SAM 3 did not find the wok. That is a detection miss, not a physics problem.
+- **The cost** is the push-out. Nested objects move up to 11 cm from their reconstructed poses (the invented pan 19.5 cm), which lowers IoU at the start (0.338–0.454).
+- The settle itself is stable: IoU *after* the settle is the best of the week on both scenes. The SAM 3 colander falls into a pose that matches the image better (colander IoU 0.198 → 0.534).
+- **Board:** the proxy levels it upright against the wall, a 17° change from the reconstruction. With the tray floor raised to the rack's deck, it is pushed 3.9 cm off the rack's rim and slides 5 cm.
+
+![Proxies, SAM 3 scene: real frame, last week after the settle, proxies at start, proxies after the settle](figures/f6_proxies_before_after_input.jpg)
+
+The figure shows the tray-base-at-box-bottom variant. In it the colander sinks below the rack's visual deck, which is what led to the floor rule.
+
+**Command and git SHA:** see the commit after `371076a`.
+```bash
+~/miniconda3/envs/ie/bin/python probes/f5_proxies.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --out runs/f5-proxy-sam3/floor
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/f5-proxy-sam3/floor/scene_spec.json --variants raw push --order area --bodies '{"colander":"o0","dish rack":"o1","cutting board":"o2","rice cooker":"o3"}' --out runs/f5-settle-sam3/floor
+```
+The stand-in uses the same commands with `runs/r3-env/r1-simfoundry-mjcf`, `runs/f5-*-standin/floor`, and the stand-in bodies.
+
+**Next for this approach:**
+- Recover the wok in the SAM 3 scene: it was among `force_categories`, but SAM 3 missed it.
+- Limit the push-out (e.g. ≤ 3 cm) and report any object that needs more, rather than moving it far.
+- Visual-only background mesh (item 5) for the look.
+
 ## Not run
 - **Fix 5, background mesh:** not run. Time went to Fixes 1–4.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.
@@ -266,6 +314,7 @@ The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
 - Fix 4 has no figure, because there was no successful replay.
 
 ## Open questions for Mellon
+- **Simple collision shapes under reconstructed visuals (§6b):** this is the only change this week that makes the reconstructed scene settle (stand-in 1/6 move, last week 5/6), and it keeps the reconstructed appearance. Is "visual = reconstruction, collision = proxy" acceptable for the dataset?
 - **Gripper:** robosuite's 2F-85 cannot hold the tape at any in-spec setting we tried. Should we switch to a simplified parallel-jaw model, and is assisted success acceptable as the reported metric until then?
 - **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
 - **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?

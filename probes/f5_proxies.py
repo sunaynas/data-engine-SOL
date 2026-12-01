@@ -1,0 +1,126 @@
+"""Reconstructed look, simple physics: replace each object's CoACD hulls with a collision proxy fitted to its visual
+mesh, and level objects that are meant to rest flat. The visual mesh (and texture) is unchanged.
+
+Rules (fixed before any result was seen):
+  proxy   the visual mesh's oriented bounding box (trimesh, x visual_scale), one box. Objects whose label is in
+          --containers get an open tray instead: a base that is solid from the OBB bottom up to the mesh's floor (the
+          1 cm height bin with the most upward-facing surface area in the inner 60% of the footprint, e.g. a rack's
+          grid deck) + --wall/2, plus four --wall m walls on the side faces, full height (keeps the cavity open).
+  level   the OBB axis closest to world z: if its tilt from vertical is <= --level-max-deg, the object is rotated
+          about its centre of mass by the smallest rotation that makes that axis vertical. Larger tilts (an object
+          leaning on a wall) are left as reconstructed. Mass and inertia are unchanged.
+Writes <out>/scene_spec.json and <out>/proxies.json. trimesh only (MuJoCo runs in f1_settle.py, robosuite #798).
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import trimesh
+from scipy.spatial.transform import Rotation as R
+
+
+def q2R(q):
+    w, x, y, z = q
+    return R.from_quat([x, y, z, w]).as_matrix()
+
+
+def R2q(Rm):
+    x, y, z, w = R.from_matrix(Rm).as_quat()
+    return [w, x, y, z]
+
+
+def rot_between(a, b):
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    v, c = np.cross(a, b), float(a @ b)
+    if np.linalg.norm(v) < 1e-12:
+        return np.eye(3)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx / (1 + c)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--spec", required=True, type=Path)
+    ap.add_argument("--containers", nargs="*", default=["dish rack", "wok", "frying pan (likely invented)"])
+    ap.add_argument("--wall", type=float, default=0.01)
+    ap.add_argument("--level-max-deg", type=float, default=30.0)
+    ap.add_argument("--no-level", action="store_true")
+    ap.add_argument("--out", required=True, type=Path)
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    spec = json.loads(args.spec.read_text())
+    rep = {"rules": {"wall_m": args.wall, "level_max_deg": None if args.no_level else args.level_max_deg,
+                     "containers": args.containers}, "objects": {}}
+    z = np.array([0, 0, 1.0])
+    for i, o in enumerate(spec["objects"]):
+        vs = o.get("visual_scale", 1.0)
+        mesh = trimesh.load(o["visual"], force="mesh")
+        mesh.apply_scale(vs)
+        obb = mesh.bounding_box_oriented
+        T = np.asarray(obb.primitive.transform)  # OBB in the object frame
+        e = np.asarray(obb.primitive.extents)
+        Rw, pw = q2R(o["init_quat_wxyz"]), np.asarray(o["init_pos"])
+        A = Rw @ T[:3, :3]  # OBB axes in world
+        k = int(np.argmax(np.abs(A.T @ z)))
+        up_axis = A[:, k] * np.sign(A[:, k] @ z)
+        tilt = float(np.degrees(np.arccos(np.clip(up_axis @ z, -1, 1))))
+        levelled = (not args.no_level) and tilt <= args.level_max_deg
+        if levelled:
+            Rl = rot_between(up_axis, z)
+            com = Rw @ np.asarray(o["inertial_pos"]) + pw
+            pw = com + Rl @ (pw - com)
+            Rw = Rl @ Rw
+            o["init_pos"], o["init_quat_wxyz"] = pw.tolist(), R2q(Rw)
+        A = Rw @ T[:3, :3]
+        s_down = -np.sign(A[:, k] @ z) or -1.0  # OBB-local sign along axis k that points down in world
+        qb = R2q(T[:3, :3])
+        c = T[:3, 3]
+        ax = T[:3, :3]
+        boxes = []
+        container = o["label"] in args.containers
+        floor = None
+        if container:
+            t = args.wall
+            half = e / 2
+            # floor height: along the down axis, the 1 cm bin with the most upward-facing visual surface area inside the
+            # inner 60% of the footprint (a rack's grid deck, a wok's bottom); default = the box bottom
+            pts, fidx = trimesh.sample.sample_surface(mesh, 40000, seed=0)
+            loc = (pts - c) @ ax  # OBB-local coordinates
+            nl = mesh.face_normals[fidx] @ ax
+            others = [j for j in range(3) if j != k]
+            inner = np.all([np.abs(loc[:, j]) < 0.6 * half[j] for j in others], axis=0)
+            upf = inner & (-s_down * nl[:, k] > 0.9)  # normal points up in world
+            h = -s_down * loc[:, k]  # height above the box centre, world-up positive
+            floor_h = -half[k]
+            if upf.sum() > 50:
+                bins = np.arange(-half[k], half[k] + 0.01, 0.01)
+                cnt, _ = np.histogram(h[upf], bins)
+                b = int(np.argmax(cnt))
+                floor_h = float(np.median(h[upf][(h[upf] >= bins[b]) & (h[upf] < bins[b + 1])]))
+            floor = round(float(floor_h + half[k]), 4)  # above the box bottom
+            hb = half.copy()
+            hb[k] = (floor_h + half[k]) / 2 + t / 2  # solid from the box bottom up to the floor
+            boxes.append({"pos": (c + s_down * (half[k] - hb[k]) * ax[:, k]).tolist(), "half": hb.tolist(), "quat": qb})
+            for j in range(3):
+                if j == k:
+                    continue
+                for sg in (-1, 1):
+                    hw = half.copy()
+                    hw[j] = t / 2
+                    boxes.append({"pos": (c + sg * (half[j] - t / 2) * ax[:, j]).tolist(), "half": hw.tolist(), "quat": qb})
+        else:
+            boxes.append({"pos": c.tolist(), "half": (e / 2).tolist(), "quat": qb})
+        o["hulls"] = []
+        o["collision_boxes"] = boxes
+        rep["objects"][f"o{i}"] = {"label": o["label"], "proxy": "open tray" if container else "box",
+                                   "obb_extents_m": np.round(np.sort(e)[::-1], 4).tolist(),
+                                   "up_axis_tilt_deg": round(tilt, 1), "levelled": levelled, "n_boxes": len(boxes),
+                                   "tray_floor_above_bottom_m": floor}
+        print(rep["objects"][f"o{i}"])
+    (args.out / "scene_spec.json").write_text(json.dumps(spec, indent=1))
+    (args.out / "proxies.json").write_text(json.dumps(rep, indent=1))
+
+
+if __name__ == "__main__":
+    main()
