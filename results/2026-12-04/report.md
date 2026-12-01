@@ -16,10 +16,11 @@ Status as of **2026-11-30 (Mon) night**. This is a living document, and the stat
 | 3 | Size prior instead of stereo | **done, fails** | PennPAL plate: s = 0.99 against stereo 0.86, position error 10.1 → 9.5 cm, gripper still 19.8 cm from the tape. RAIL (toy objects): s = 1.14 / 2.69 where the calibration says 0.69. EPIC: s = 1.20 / 1.22 where the snap says 1.43 / 0.90. | §3 |
 | 4 | Sim gripper drops the object | **done, not fixed** | Default gripper: per-finger contact force peaks at **1,427 N**, 6× the 2F-85 maximum of 235 N; the tape is squeezed out at 4.1 m/s. 10 variants (force limit, friction, condim, noslip): **0 plain successes**. The in-spec grips (153–158 N max) don't lift the tape, and 4/10 runs eject the tape or go unstable. | §4 |
 | 5 | Background mesh | **done (visual only)** | Textured mesh from the frame's per-pixel depth; hidden regions filled from the counter/wall planes and SimFoundry's object-removed image. Lines up with the frame from the input camera. Not yet removed: the person's arm (no hand mask), and black seams at depth jumps. | §6c |
-| 6 | FLUX for image editing | **blocked** (FLUX gate: NO) | | Blocked |
+| 6 | FLUX for image editing | **done (gate accepted by you Tue)** | FLUX.1-Kontext-dev runs locally for SimFoundry's object removal and completion: 2.4 GB peak GPU with per-layer offload, ~78 s per call. | §6d |
 | 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
 | **6b** | **Collision proxies + levelling (added Mon night, after Fixes 1–4)** | **done; the stand-in scene settles** | Stand-in: **1/6** objects move > 2 cm after placement (last week 5/6); only the invented frying pan moves. SAM 3: 2/4 (last week 4/4): the colander's support, the wok, was not reconstructed, and the board slides 5 cm. SAM 3 IoU after the settle **0.436** (last week 0.166). The visual meshes are unchanged. | §6b |
 | **6c** | **General pipeline, no per-scene inputs (added Tue)** | **done on EPIC 1096; GPU steps waiting** | Same code and constants for every scene. EPIC 1096 (SAM 3 scene): **2/4** move > 2 cm after placement (last week 4/4); IoU start / after **0.463 / 0.266** (last week 0.502 / 0.166). The two that move are flagged, not hidden: SimFoundry's colander mesh (fused with the missed wok, snapped to 1.43×) starts 209 mm inside the rack, beyond the 3 cm push cap. Upstream SimFoundry still ran with hand-typed arguments; rerun with defaults needs the GPU. | §6c |
+| **6d** | **SimFoundry with no per-scene input, $0 (FLUX + Qwen), added Tue** | **done** | Object list from one fixed Qwen prompt; FLUX for removal and completion; all other SimFoundry settings default; $0, no Gemini call. **7 objects**, including the **wok** that last week's run missed. Settle: **5/7** move (on last week's 4 objects: 2/4 vs 4/4). IoU start / after **0.445 / 0.290** (last week 0.502 / 0.166). Colander thrown 1.1 m off the wok (both got solid boxes); 2 junk objects (drain strainer 2 cm, trash bag 5 cm). | §6d |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -339,6 +340,57 @@ __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO
 1. SimFoundry stages 3–12 with default arguments (no object list, default floor categories) into a new scene dir, `SPEND_CAP=1.00`, cached Gemini responses reused. Last week's run of this scene cost $1.60, so the cap may stop it mid-run.
 2. Environment masks with the fixed prompt list (SAM 3).
 3. A hand/arm mask (SAM 3, "hand", "arm") added to the background holes so the person is not baked into the background.
+
+## 6d. SimFoundry with no per-scene input, $0: FLUX + Qwen (added Tue)
+
+**Setup.** New scene dir `clip_A_task_general` (stages 1–2 copied from `clip_A_task_sam3`). SimFoundry defaults for everything except `s3_ground.img_idx=2` (held so IoU uses the same frame as last week), `s5_scene.removal_model=flux`, `s6_upsample.model=flux`, and the object list below. Text calls: Qwen3-VL-8B (`SIMFOUNDRY_VLM_BACKEND=qwen3vl`). `SPEND_CAP=0`: the guard refuses any Gemini call. **Ledger: no paid calls; $0.**
+
+**What it took** (SimFoundry local patches `87337ff`, `fce4672`; our runner unchanged):
+1. FLUX would not import: xformers rejects flash-attn 2.8.3. `XFORMERS_IGNORE_FLASH_VERSION_CHECK=1` for stages 5–6 only (FLUX uses PyTorch attention).
+2. Attempt 1: **0 objects.** Qwen3-VL-8B answers SimFoundry's ~2,000-token detection prompt with `{"objects": [], "detections": []}`; reproduced on a rerun, while a short prompt lists the objects. Fix: `probes/g_object_list.py` asks Qwen once with a fixed short prompt (written from SimFoundry's exclusion rules, not tuned on this frame) and passes the names as `force_categories`. On frame 1096: 15 names.
+3. Attempts 2–3: out of GPU memory in stage 5 (23.3 GB). Isolated test: FLUX alone peaks at 9.0 GB with block-level offload (its 9.5 GB T5 encoder loads as one group), **2.4 GB with leaf-level** offload, same speed (78 s per call). Qwen's GPU share also capped at 2 GB.
+4. Attempt 4: all stages pass.
+
+| Stage | time | GPU peak (MiB, whole card; no other user) |
+|---|---|---|
+| 5 decompose (7 FLUX removals + upsample) | 550 s | 20,779 |
+| 6 object completion (FLUX) | 654 s | 4,141 |
+| 7 meshes | 447 s | 19,265 |
+| 8 poses | 117 s | 5,737 |
+| 11 sim-ready | 328 s | 2,967 |
+
+**Objects** (SimFoundry categories): strainer (the colander), **pan (the wok)**, dish rack, drain strainer (2 cm, wrong), cutting board, rice cooker, trash bag (5 cm, wrong). SimFoundry's own checks did not drop the two wrong ones.
+
+**General pipeline** (`probes/g_pipeline.sh` @ `5f66f27`, same as §6c plus supports from depth and the hand mask):
+
+| | **last week** | §6c (last week's reconstruction) | **§6d (no per-scene input)** |
+|---|---|---|---|
+| objects | 4 | 4 | 7 |
+| moved > 2 cm after placement | 4/4 | 2/4 | **5/7**; on last week's 4: **2/4** (colander, board 2.6 cm) |
+| mean IoU at start / after (5 refs) | 0.502 / 0.166 | 0.463 / 0.266 | **0.445 / 0.290** |
+| per ref, after | — | — | rice cooker 0.745, wok 0.445, rack 0.259, colander 0.0, board 0.0 |
+| flagged: push > 3 cm | — | 2 | 5 |
+
+- Stays put: dish rack (1.4 cm), rice cooker (0.2 cm). The wok moves 5.7 cm and settles in the rack.
+- Colander: thrown 1.13 m. The container test gave the wok a solid box (its reconstructed cavity is 0.9 cm deep), so the colander's box starts 58 mm inside it.
+- Cutting board: IoU 0 at start and after; not investigated yet.
+- The wok's texture came out blue from FLUX's completion step.
+
+**Figure:** `figures/g4_general_flux_qwen_before_after_input.jpg`. **Videos:** `videos/g4_general_settle_{input,oblique}.mp4`. **Data:** `data/g4/` (settle, proxies, background, env fit, object list, stage times).
+
+**Commands and git SHA:** data-engine-SOL `2c4d889`; SimFoundry `fce4672`.
+```bash
+SIMFOUNDRY_QWEN_MAX_GPU_GIB=14 ~/miniforge3/envs/simfoundry/bin/python probes/g_object_list.py --image Data/clip_A_task_general/s1_video/frames_subsampled_15/frame_0047.png --out runs/a-recon-general/object_list
+```
+```bash
+SCENE=clip_A_task_general SEGMENTER=sam3 SPEND_CAP=0 SIMFOUNDRY_VLM_BACKEND=qwen3vl SIMFOUNDRY_QWEN_MAX_GPU_GIB=2 SIMFOUNDRY_FLUX_OFFLOAD=group SIMFOUNDRY_FLUX_OFFLOAD_TYPE=leaf_level XFORMERS_IGNORE_FLASH_VERSION_CHECK=1 bash probes/a_recon_stages.sh runs/a-recon-general "5 6" s3_ground.img_idx=2 s5_scene.removal_model=flux s6_upsample.model=flux "s5_scene.force_categories=[<object_list.json>]"
+```
+```bash
+# stages "7 8 10 11 12": same, without XFORMERS_IGNORE_FLASH_VERSION_CHECK
+```
+```bash
+bash probes/g_pipeline.sh ~/vla-recon/repos/SimFoundry/Data/clip_A_task_general runs/g-masks-epic1096/env_masks.npz runs/g4-epic1096-general '{"colander":"o0","wok":"o1","dish rack":"o2","cutting board":"o4","rice cooker":"o5"}' runs/r4-compare/ref_masks_960x540.npz
+```
 
 ## Not run
 - **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
