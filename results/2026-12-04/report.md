@@ -1,0 +1,272 @@
+# Friday fixes for the Dec 4 Mellon meeting
+
+Status as of **2026-11-30 (Mon) night**. This is a living document, and the status table is kept current.
+- Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Code for Fixes 1–4 is at `1bec762`.
+- Last week's report: `results/2026-11-23/report.md`. Every "last week" number below was re-run through this week's probe on last week's run dir, and it reproduces last week's figures (board 6.34 cm, rack 3.23 cm, IoU at start 0.502 vs 0.501).
+- Machine: RTX 4090 24 GB, shared; about 950 MiB in use by another process at the start. Disk: **235 GB free** (`df -h /`, 87% used).
+- Everything this week ran on CPU, with EGL used for rendering only. No GPU jobs and no paid calls.
+
+## Status
+
+| # | Item | Status | Headline | Where |
+|---|---|---|---|---|
+| 1 | Objects start inside counter/wall | **done, not fixed** | Snap (A) removes the environment overlap for the rack (40.7 → 0 mm into the counter) and halves it for the board (wall 18.5 → 12.0 mm). It does not stop motion: still **4/4** move > 2 cm. Push-out (B) clears all overlap but needs a 12 cm push for the board. New cause: the rice cooker mesh has no flat base and tips over in every variant. | §1 |
+| 2 | Objects start inside each other | **done, partly fixed** | SimFoundry's hulls do **not** fill the rack cavity (0.3–3% of it). With 5 mm boxes, the worst object–object overlap goes 30.5 → 19.5 mm (stand-in), but settling is 18× slower and 5/6 still move. The rest is real surface intersection, i.e. reconstruction error. Finer CoACD throws the colander 1.3–2.3 m. | §2 |
+| 1+2 | Combined | **done** | SAM 3 scene: max object–object overlap 24.6 → 13.9 mm; still 4/4 move. | §2 |
+| 3 | Size prior instead of stereo | **done, fails** | PennPAL plate: s = 0.99 against stereo 0.86, position error 10.1 → 9.5 cm, gripper still 19.8 cm from the tape. RAIL (toy objects): s = 1.14 / 2.69 where the calibration says 0.69. EPIC: s = 1.20 / 1.22 where the snap says 1.43 / 0.90. | §3 |
+| 4 | Sim gripper drops the object | **done, not fixed** | Default gripper: per-finger contact force peaks at **1,427 N**, 6× the 2F-85 maximum of 235 N; the tape is squeezed out at 4.1 m/s. 10 variants (force limit, friction, condim, noslip): **0 plain successes**. The in-spec grips (153–158 N max) don't lift the tape, and 4/10 runs eject the tape or go unstable. | §4 |
+| 5 | Background mesh | **not run** (time) | | Not run |
+| 6 | FLUX for image editing | **blocked** (FLUX gate: NO) | | Blocked |
+| 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
+| — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
+
+## 1. Objects start inside the counter or wall
+
+**Problem.** Object poses and the fitted counter and wall disagree by 1–4 cm, so the settle pushes objects out.
+
+**Cause, found this week.** SimFoundry's stage 8 fits each object to `s5_scene/metric_depth/iter_<k>.npy` (`8_match_object_poses.py:386`). That is depth re-estimated on the *inpainted* image after earlier objects were erased. The counter and wall (§2b last week) are fitted to `s4_frame/image_2_pc_denoised.ply`, the depth of the original frame. So objects and surfaces came from two different depth estimates.
+
+**A: snap to the frame's depth** (`probes/f1_snap.py`).
+- **Mask:** each object's SAM 3 `removal_mask` (the one stage 8 uses), mapped to 448×252 exactly as stage 8 does: pad to the mask aspect ratio (34 px), resize, unpad. Masks of earlier objects are subtracted, then the mask is eroded by 2 px.
+- **Points:** the s4 cloud points inside that mask.
+- **Fit:** ICP for scale + translation, same code as last week's DROID snap. A second fit with rotation is kept only if its residual is lower.
+- **Check:** the masks overlay the frame correctly (`runs/f1a-snap-sam3/snap_masks_overlay.png`).
+
+| Object (SAM 3 scene) | depth pts | RMS at SimFoundry pose (mm) | ICP scale | RMS after (mm) | rotation used | centre shift (cm) |
+|---|---|---|---|---|---|---|
+| colander + spatula | 3143 | 20.9 | **1.43** | 12.6 | no (with rotation: 13.7) | 3.2 |
+| dish rack | 2724 | 12.3 | 0.79 | 7.2 | yes, 5.2° | **10.6** (toward the camera) |
+| cutting board | 3283 | 4.0 | 0.90 | 2.4 | yes, 4.1° | 1.3 |
+| rice cooker | 3964 | 4.9 | 0.99 | 3.1 | yes, 3.8° | 0.7 |
+
+- The colander scale is inflated: its mask and mesh include the spatula.
+- In the stand-in scene, the invented frying pan has only **7** depth points, below the 200 minimum. It was not snapped and is counted, not dropped.
+
+**B: push out by the smallest translation** (`probes/f1_settle.py --variants push`).
+- Objects are placed bottom-up.
+- For each object, the first collision-free translation is found by searching shells from 0 to 20 cm in 2 mm steps, 256 directions per shell, against the environment and the objects already placed. 1 mm is added.
+- No rotation, no damping.
+
+**Results.** Raw 2 s settle, Nov 23 physics (`r1_settle.PHYS`). The SAM 3 scene is the main scene. Displacement and rotation are measured from the start pose.
+
+| SAM 3 scene | **last week** | A: snap | B: push-out | A then B |
+|---|---|---|---|---|
+| max initial overlap, colander (mm) | 6.4 (rack) | 36.4 (rack) | 0 | 0 |
+| max initial overlap, dish rack (mm) | **40.7 (counter)** | 36.4 (colander; counter 0) | 0 (push 4.3 cm) | 0 (push 13.1 cm) |
+| max initial overlap, cutting board (mm) | 24.6 (rack), 18.5 (wall) | **12.0 (wall; rack 0)** | 0 (push **12.1 cm**) | 0 (push 1.5 cm) |
+| max initial overlap, rice cooker (mm) | 14.7 (shelf) | 7.1 (shelf) | 0 (push 1.7 cm) | 0 (push 0.9 cm) |
+| displacement / rotation: colander | 7.0 cm / 51° | 6.0 / 24° | 11.3 / 51° | 13.0 / 48° |
+| displacement / rotation: dish rack | 3.2 / 3° | 5.7 / 17° | **1.1 / 3°** | 21.3 / 34° |
+| displacement / rotation: cutting board | 6.3 / 47° | 9.6 / 50° | 16.7 / 48° | **6.2 / 3°** (slides down the wall, stays upright) |
+| displacement / rotation: rice cooker | 81.0 / 129° | 79.4 / 116° | 95.4 / 113° | 80.6 / 114° |
+| **objects moving > 2 cm** | **4/4** | 4/4 | 3/4 | 4/4 |
+| mask IoU, start / after settle (mean over 5 refs) | **0.502 / 0.166** | 0.496 / 0.126 | 0.396 / 0.139 | 0.346 / 0.125 |
+
+- Last week's report gave 0.50 / 0.22 for the plane-only SAM 3 scene. This table's "last week" column is the SAM 3 scene **with** last week's environment colliders. Its after-settle IoU of 0.166 was not in last week's report: it was scored this week on last week's model.
+- Stand-in scene, same columns. Last week: 5/6 moved, IoU 0.582 / 0.428. B: 5/6, 0.528 / **0.470**, the best stand-in IoU after settling. A: 6/6, IoU 0.629 / 0.458 (serial re-run, same as the parallel run). A then B: 6/6; the rack cannot be cleared within 20 cm and is left in place, counted as unresolved.
+- Files: `runs/f1-settle-{sam3,standin}/<lastweek|A>/<raw|push>/settle.json`, `iou_*_overlay.png`, `settle_*.mp4`.
+
+**Why it still moves.**
+- **Rice cooker (moves 79–95 cm in every variant):** it tips over from rest. Tilt grows smoothly from 0° to 83° over 0.7 s, on 1–2 contact points, with no push. The hull facet under its centre of mass is tilted 14°. Its nearest statically stable facet is 15° from the reconstructed "down" and only **10 cm²** (`probes/f1_stable_facets.py`, `f1_base_tilt.py`). The generated mesh has no flat bottom, so it cannot stand. This is a mesh-generation (unseen bottom) problem; neither snap nor push can fix it. The colander's nearest stable facet is also small (4 cm², 24° off).
+- **Cutting board:** after the snap it sits where the depth sees it, but its hidden lower edge has nothing under it in the sim. It drops 6.2 cm and then stays upright against the wall (A then B). It still misses the ≤ 2 cm condition, so the **Task 2 swap and grasp were not run**.
+- **B's cost:** a board wedged between the wall and the rack needs a 12 cm translation to clear both, and then it falls.
+
+**Command and git SHA:** `1bec762`.
+```bash
+~/miniconda3/envs/ie/bin/python probes/f1_snap.py --env-spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --out runs/f1a-snap-sam3
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/f1a-snap-sam3/scene_spec.json --variants raw push --bodies '{"colander":"o0","dish rack":"o1","cutting board":"o2","rice cooker":"o3"}' --out runs/f1-settle-sam3/A
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --variants raw push --bodies '<same>' --out runs/f1-settle-sam3/lastweek
+```
+The stand-in scene uses the same commands with `runs/r3-env/r1-simfoundry-mjcf`, `runs/f1a-snap-standin`, and bodies `{"cutting board":"o4","rice cooker":"o5","wok":"o1","colander":"o0","dish rack":"o3","frying pan (no real object)":"o2"}`.
+
+## 2. Objects start inside each other
+
+**Finding first.** SimFoundry's CoACD hulls (threshold 0.05, ≤ 32 hulls, `asset_conversion_utils.py:732`) **do not fill the rack's cavity**.
+- Of the grid points inside the rack's convex hull and more than 1.5 cm from its visual surface, the hulls contain 0.3% (SAM 3 scene) and 3% (stand-in).
+- In a drop test (3×3 grid of 3 cm cubes into the rack alone), the cubes rest on the rack's grid deck with the original hulls and with boxes alike.
+- The generated SAM 3 rack is a shallow tray whose deck sits 12–15 cm above its lowest point.
+- So the nested objects overlap the rack's *actual surface*, not filled hulls. Collision shapes can only remove the extra hull thickness.
+
+**What was tried** (`probes/f2_collision.py`, applied to the colander and the rack):
+
+| Collision variant | parts (colander / rack) | build time | SAM 3: max obj–obj overlap (mm) | SAM 3: moved > 2 cm | SAM 3: IoU start / after | stand-in: max obj–obj overlap (mm) | stand-in: moved > 2 cm | stand-in: IoU start / after | settle physics time, SAM 3 / stand-in (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| **last week** (CoACD 0.05, ≤ 32) | 32 / 32 | — | **24.6** | **4/4** | 0.502 / 0.166 | **30.5** | **5/6** | 0.582 / 0.428 | 0.08 / 0.44 |
+| (a) CoACD 0.02, ≤ 128 | 128 / 128 | 34–67 s per object | 17.1 | 4/4 (**colander thrown 1.34 m**) | 0.502 / 0.073 | 25.8 | 5/6 | 0.582 / 0.367 | 0.08 / 0.78 |
+| (a) CoACD 0.01, ≤ 256 | 256 / 256 | 43–109 s | 17.1 | 4/4 (**colander 2.34 m, rack 1.45 m**) | 0.502 / 0.000 | 17.8 | 5/6 | 0.582 / **0.524** | 0.06 / 0.89 |
+| (b) boxes from 1 cm surface voxels | 208 / 543 (stand-in 272 / 618) | < 1 s | 18.6 | 4/4 (board 1.24 m) | 0.502 / 0.278 | 24.9 | 5/6 | 0.582 / 0.420 | 0.40 / 1.47 |
+| (b) boxes from 5 mm surface voxels | 809 / 3119 (1074 / 3115) | < 2 s | 15.0 | 4/4 | 0.502 / 0.089 | 19.5 | 5/6 | 0.582 / 0.442 | 0.98 / **7.8** |
+
+- **Stand-in rack pairs, last week → 5 mm boxes:** rack–colander 28.0 → 13.2 mm; rack–frying pan 30.5 → 13.1 mm; rack–wok 1.8 → 4.3 mm.
+- **Finer CoACD:** thin sliver hulls that start 7 mm inside the rack are ejected (a contact blow-up). Boxes don't blow up.
+- **The colander** was converted alongside the rack. Its interior was never filled either (0%).
+- **Figures:** `runs/f2-coll-*/<variant>/drop_o*/collision_views.png` (rows: top, oblique; columns: visual, collision). Drop results: `drop.json`. With the original hulls the stand-in rack's cubes reach within 2–5 cm of its base, the same as with boxes.
+
+**Fixes 1 + 2 combined** (snap + 5 mm boxes on colander and rack; `runs/f12-settle-*`):
+
+| | last week | Fix 1A | Fix 2 (5 mm boxes) | **Fix 1A + 2** | Fix 1A + 2 + push-out |
+|---|---|---|---|---|---|
+| SAM 3: max obj–obj overlap (mm) | 24.6 | 36.4 | 15.0 | **13.9** | 0 |
+| SAM 3: moved > 2 cm | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| SAM 3: IoU start / after | 0.502 / 0.166 | 0.496 / 0.126 | 0.502 / 0.089 | 0.496 / 0.141 | 0.295 / 0.105 |
+| SAM 3: displacement colander / rack / board / rice cooker (cm) | 7.0 / 3.2 / 6.3 / 81.0 | 6.0 / 5.7 / 9.6 / 79.4 | 11.3 / 6.2 / 15.0 / 78.5 | **4.5 / 4.2** / 10.6 / 79.6 | 12.8 / 21.0 / 6.2 / 80.6 |
+| SAM 3: settle physics (s) | 0.08 | 0.26 | 0.98 | 5.93 | 0.27 |
+| stand-in: max obj–obj overlap (mm) | 30.5 | 44.1 | 19.5 | 27.4 | 13.6 (an object that could not be cleared within 20 cm is left in place) |
+| stand-in: moved > 2 cm | 5/6 | 6/6 | 5/6 | 6/6 | 5/6 |
+| stand-in: IoU start / after | 0.582 / 0.428 | 0.629 / 0.458 | 0.582 / 0.442 | 0.629 / 0.379 | 0.394 / 0.308 |
+| stand-in: settle physics (s) | 0.44 | 0.67 | 7.8 | 11.3 | 7.5 |
+
+**Reading.** Neither fix, nor both together, gets any object under 2 cm except the stand-in rack, which already stayed put last week. The overlaps that remain are between surfaces that are really there: the colander, wok and pan meshes intersect the rack's deck. That comes from per-object pose and scale errors (snap scale 1.3–1.4 for colander and wok, against 0.8–1.0 for the others), not from collision shapes.
+
+**Command and git SHA:** `1bec762`.
+```bash
+~/miniforge3/envs/simfoundry/bin/python probes/f2_collision.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --objects o0 o1 --method <original|boxes|coacd> [--voxel 0.005] [--threshold 0.02 --max-hulls 128] --out runs/f2-coll-sam3/<variant>
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f2_viz_drop.py --spec runs/f2-coll-sam3/<variant>/scene_spec.json --body o1 --out runs/f2-coll-sam3/<variant>/drop_o1
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/f2-coll-sam3/<variant>/scene_spec.json --bodies '<as §1>' --out runs/f2-settle-sam3/<variant>
+```
+The combination uses the same commands with `--spec runs/f1a-snap-sam3/scene_spec.json` and output `runs/f12-sam3`. The stand-in scene uses objects `o0 o3`.
+
+## 3. Depth on EPIC without stereo: correct from a known size
+
+**Rule, fixed before any result was seen** (`probes/f3_size_prior.py`):
+- **s** = the RoboCasa category median of the longest side / the reconstructed oriented-box longest side.
+- Each object is scaled about the camera centre by s.
+- Supports (the plane, or the counter/wall/floor boxes) are scaled by the median s of the corrected objects.
+- Sizes come only from `robocasa_sizes.json`, regenerated with last week's probe for the categories we need: `runs/f3-sizes/robocasa_sizes.json`.
+- **Uncorrected, with no RoboCasa category:** tape (PennPAL), dish rack and rice cooker (EPIC).
+
+**Validation on DROID PennPAL against stereo** (stereo + per-object snap from last week, §5b):
+
+| PennPAL | stereo (last week) | size prior | position error vs stereo: before → after |
+|---|---|---|---|
+| plate | scale **0.86** | s = **0.99** (reconstructed 0.247 m; RoboCasa median 0.245 m, range 0.231–0.257) | 10.1 → 9.5 cm |
+| tape | scale 0.89 | uncorrected (no RoboCasa category) | 13.8 → 13.8 cm |
+
+| PennPAL replay, binary grip | gripper → tape at grasp | plain | with assist |
+|---|---|---|---|
+| unscaled (last week) | 20.0 cm | fail | fail (never engaged) |
+| one global scale from the grasp (last week) | 12.9 cm | fail | fail |
+| **size prior** | **19.8 cm** | fail | fail (never engaged) |
+
+**RAIL, not replayed:** carrot s = 1.14 and pot s = **2.69**, against last week's grasp calibration of 0.69. RAIL's objects are toys (a 12 cm "pot"), and RoboCasa sizes are real-world.
+
+**EPIC 1096:** colander s = 1.20 and cutting board s = 1.22, so supports are scaled by 1.21. The board's longest side is 0.276 m; RoboCasa's median is 0.337 m, but its smallest board is 0.282 m. The snap in §1 found 1.43 and 0.90 for the same two objects. Settle: 4/4 move. The uncorrected rice cooker is left floating and falls 1.52 m. IoU 0.478 / 0.106, against last week's 0.502 / 0.166.
+
+**Cause.** A category median cannot detect a 10–30% depth error when real objects vary by that much within the category:
+- the PennPAL plate is smaller than every RoboCasa plate;
+- RAIL's objects are toys;
+- the EPIC board is near RoboCasa's smallest.
+
+A known size needs a known *instance*, or another metric cue.
+
+**Command and git SHA:** `1bec762`.
+```bash
+~/miniconda3/envs/ie/bin/python probes/r1_robocasa_sizes.py --categories plate carrot pot colander cutting_board tape dish_rack rice_cooker --out runs/f3-sizes/robocasa_sizes.json
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/f3_size_prior.py --spec runs/d-PennPAL-mjcf/scene_spec.json --sizes runs/f3-sizes/robocasa_sizes.json --categories '{"o0":"plate","o1":null}' --out runs/f3-PennPAL-size
+```
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/f3-PennPAL-size/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip binary --assist <none|weld> --out runs/f3-d1-PennPAL-size-binary-<none|weld>
+```
+EPIC uses `--spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --categories '{"o0":"colander","o1":null,"o2":"cutting_board","o3":null}' --out runs/f3-epic-size`, then `f1_settle.py`. RAIL uses `--categories '{"o0":"carrot","o1":"pot"}'`.
+
+## 4. The sim gripper drops the object
+
+**Spec bound.** Robotiq adaptive grippers product sheet, 2F-85 column: "Grip force (adjustable) 20 to 235 N"; "Closing speed (adjustable) 20 to 150 mm/s"; "Friction grip payload 5 kg". Source: robotiq.com/hubfs/Product-sheets/Adaptive%20Grippers/Product-sheet-Adaptive-Grippers-EN.pdf, copy in `data/refs/`.
+
+**Measured now.** The replay logs per-finger contact normal force on the object while both fingers touch it. On last week's failing run (PennPAL, stereo + snap, binary grip, default gripper), reproduced exactly (gripper 6.58 cm from the tape, lift 5.1 cm):
+- both fingers touch the tape for only 12 substeps (steps 57–58);
+- per-finger force: median 97 N, **max 1,427 N**;
+- the tape's peak speed is **4.1 m/s**.
+
+The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
+
+**Force-limited drive** (position actuator kp 20 → 100, with a joint-torque limit F). PennPAL, stereo + snap, binary grip, plain replay. Grip force is the per-finger normal force while both fingers touch the tape.
+
+| Variant | gripper → tape at grasp | grip force per finger, median / max (N) | tape lift | tape final displacement | tape peak speed | result |
+|---|---|---|---|---|---|---|
+| **last week** (kp 20, no limit) | 6.58 cm | 97 / **1,427** | 5.1 cm | 50.2 cm | 4.1 m/s | fail: squeezed out |
+| kp 100, F 0.5 N·m | 6.58 cm | 39 / 158 (**within 20–235 N**) | 6.0 cm | 68.9 m | 36.7 m/s | fail: ejected |
+| kp 100, F 1 N·m | 6.58 cm | — | 3.7 cm | — | 17,806 m/s | **numerically unstable** (MuJoCo: NaN in QACC) |
+| kp 100, F 2 N·m | 6.58 cm | never both fingers | 0 | 0 | 0.003 m/s | fail: never grasped |
+| kp 100, F 4 N·m | 6.31 cm | never both fingers | 3.3 cm | 6.2 cm | 1.6 m/s | fail |
+| kp 100, F 8 N·m | 6.58 cm | never both fingers | 0 | 0 | 0 | fail: never grasped |
+
+**Reading.** The outcome is not monotonic in the force limit: ejection, instability, then never touching. robosuite's 2F-85 is an underactuated linkage coupled by tendons (`robotiq_gripper_85.xml:15-29`). With the arm driven kinematically, a stiffer drive makes finger–object contact chaotic at a 2 ms timestep. A drive that only raises the gain is not a fix for this model.
+
+**Single changes from the default model** (same scene and settings, plain replay):
+
+| Variant | gripper → tape at grasp | grip force per finger, median / max (N) | tape lift | tape final displacement | tape peak speed | result |
+|---|---|---|---|---|---|---|
+| noslip_iterations 10 | 6.71 cm | 126 / 1,155 | 11.3 cm | 0.2 cm | 7,121 m/s | **numerically unstable** |
+| pad friction 2.0 (slide) | 6.58 cm | never both fingers | 0.9 cm | 0.6 cm | 0.8 m/s | fail |
+| pad condim 6, friction 1.0 / 0.01 / 0.001 | 6.58 cm | never both fingers | 1.9 cm | 2.6 cm | 1.2 m/s | fail |
+| kp 20, force limit 2 N·m | 6.58 cm | never both fingers | 39.7 cm | 60.8 m | 34.4 m/s | fail: ejected |
+| kp 20, force limit 1 N·m | 6.58 cm | 86 / 153 (**within 20–235 N**) | 1.0 cm | 4.9 cm | 1.1 m/s | fail |
+
+**Result: no plain success.**
+- Every in-spec grip (kp 100 / 0.5 N·m, kp 20 / 1 N·m) fails to lift the tape.
+- The contact blow-up from §5b is **not gone**: it shows up as ejection or instability in 4 of 10 runs.
+- No single change works, so there was no best combination to try.
+
+**Not run:** the assisted replay for each variant, and RAIL. Last week's assisted default replay still succeeds on PennPAL (`runs/d1w-*`). The assist bypasses finger physics, so it would not separate these variants.
+
+**Cause, as far as it was tested.** The fault is in robosuite's 2F-85 model under a kinematic arm, not in the parameters tried:
+- Contact force spikes to 6× the spec maximum within one 15 Hz step.
+- Results flip between "never grasped" and "ejected" as the force limit changes.
+
+**Options, not tried:**
+- a smaller timestep or implicit integration of the gripper;
+- a simplified parallel-jaw model (two sliding pads with a force-limited prismatic drive) that matches the 2F-85 stroke and force;
+- driving the arm with torque control instead of setting qpos.
+
+**Files:** `runs/f4/P-<variant>/replay.json` (fields `gripper`, `grip_force_N`, `object_max_speed_mps`), `replay_real_vs_sim.mp4`.
+
+**Command and git SHA:** `1bec762`.
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip binary [--grip-kp 100] [--grip-force F] [--pad-friction "s t r"] [--pad-condim 6] [--noslip 10] --out runs/f4/P-<variant>
+```
+
+## Not run
+- **Fix 5, background mesh:** not run. Time went to Fixes 1–4.
+- **Fix 4 assisted replays per variant, and RAIL:** see §4.
+- **Task 2 RoboCasa swap + scripted grasp:** the condition (board ≤ 2 cm) was not met in any variant. Best: 6.2 cm, upright.
+- **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
+
+## Blocked
+- **Item 6, FLUX.1-Kontext-dev:** HF gate marked NO. Not requested, nothing downloaded.
+- **Item 7, SceneRig:** SAM 3D Objects gate NO and Isaac Sim EULA NO. Not installed, nothing downloaded. SceneRig needs Isaac Sim even for preprocessing (last week §3).
+- **Downloads in step 1:** none started, since no approval was YES.
+
+## Cost and compute
+- **Paid calls: 0.** Gemini spend $0.00, so there is no ledger this week.
+- **GPU jobs: 0.** EGL rendering only.
+- **CPU:**
+  - CoACD: 34–109 s per object (8 runs).
+  - Settles: 0.06–11.4 s of physics per 2 s settle. 5 mm boxes cost 12–25× the original hulls.
+  - Replays: about 1–2 min each.
+
+## Process notes
+- Four EGL processes run in parallel produced at least one wrong IoU: SAM 3 Fix 1A+2 gave 0.000 after the settle in parallel and 0.141 serially, with identical physics. All reported IoUs come from serial runs. The stand-in A column (§1) was re-run serially and matched.
+
+## Figures
+- `figures/f1_before_after_input.jpg`: real frame | last week | Fix 1A | Fix 1B, after the 2 s settle, input camera.
+- `figures/f2_f12_before_after_input.jpg`: real frame | last week | Fix 2 (5 mm boxes) | Fix 1A + 2.
+- `figures/f3_before_after_input.jpg`: real frame | last week | size prior, at start | after the settle.
+- `figures/f2_rack_collision_original_vs_boxes.jpg`: stand-in rack, visual vs collision, original hulls (left) vs boxes (right).
+- Fix 4 has no figure, because there was no successful replay.
+
+## Open questions for Mellon
+- **Gripper:** robosuite's 2F-85 cannot hold the tape at any in-spec setting we tried. Should we switch to a simplified parallel-jaw model, and is assisted success acceptable as the reported metric until then?
+- **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
+- **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?
+- **Nested objects:** the overlaps are between real surfaces, so they are a pose/scale error, not a collision-shape error. Is a joint "objects must not intersect" constraint in the pose fit in scope?
