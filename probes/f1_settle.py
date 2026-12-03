@@ -9,6 +9,9 @@ Variants:
         everything already placed (environment + earlier objects): search shells of radius 0..20 cm in 2 mm steps,
         256 directions each (Fibonacci sphere); the first collision-free translation is taken, plus 1 mm along it.
         No rotation, no damped pre-settle. Then all released together for SETTLE_S.
+        --max-push caps the shell radius; --drop then lowers each object onto what is below it. --lift (stack rule):
+        an object no push within the cap clears is moved straight up (2 mm steps, up to LIFT_MAX_M) until it clears
+        the objects already placed, so it rests on them after --drop instead of starting deep inside them.
 
 Per object: max interpenetration at the spec pose and at the start pose (after any push), push translation,
 displacement/rotation after SETTLE_S from the start pose and from the spec pose, moved > 2 cm (from the spec pose,
@@ -88,6 +91,7 @@ def footprint_area(m, d, body):
 
 
 DROP_STEP_M, DROP_MAX_M, UNSUPPORTED_M = 0.002, 1.0, 0.01
+LIFT_STEP_M, LIFT_MAX_M = 0.002, 0.30  # stack rule: straight-up search when no push within the cap clears
 
 
 def drop_to_contact(m, d, jadr_i, body, others):
@@ -106,7 +110,8 @@ def drop_to_contact(m, d, jadr_i, body, others):
     return dz
 
 
-def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest", max_push=None, drop=False):
+def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest", max_push=None, drop=False,
+        lift=False):
     out.mkdir(parents=True, exist_ok=True)
     xml = build_xml(spec, W, H)
     # arena size only (thousands of box colliders overflow the default); no effect on the physics
@@ -146,6 +151,19 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
                         break
                 if found is not None:
                     break
+            lifted = None
+            if found is None and lift:
+                # stack rule (general): an overlap deeper than the push cap means one reconstructed mesh fills space the
+                # other occupies (e.g. a bowl rebuilt nearly solid). Objects placed earlier (larger footprint) are the
+                # supports, so this one goes straight up until it clears them; the drop step then rests it on them.
+                for dz in np.arange(LIFT_STEP_M, LIFT_MAX_M + 1e-9, LIFT_STEP_M):
+                    d.qpos[jadr[i]: jadr[i] + 3] = p0 + [0, 0, dz]
+                    mujoco.mj_forward(m, d)
+                    n_checked += 1
+                    if deepest_contact(m, d, bid[i], placed)[1] is None:
+                        lifted = float(dz + CLEAR_M)
+                        found = np.array([0, 0, lifted])
+                        break
             resolved = found is not None
             if not resolved:  # never drop: left at its spec pose, counted as unresolved
                 found = np.zeros(3)
@@ -154,7 +172,10 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
             push[spec["objects"][i]["iter"]] = {"resolved": resolved, "translation_m": np.round(found, 4).tolist(),
                                                 "norm_m": round(float(np.linalg.norm(found)), 4), "poses_checked": n_checked,
                                                 "residual_depth_m": round(deepest_contact(m, d, bid[i], placed)[0], 5)}
-            if not resolved and max_push is not None:
+            if lifted is not None:
+                push[spec["objects"][i]["iter"]]["lift_m"] = round(lifted, 4)
+                push[spec["objects"][i]["iter"]]["flag"] = f"needs a push > {max_push} m (cap); lifted {lifted:.3f} m"
+            elif not resolved and max_push is not None:
                 push[spec["objects"][i]["iter"]]["flag"] = f"needs a push > {max_push} m (cap); left at its spec pose"
             placed.add(bid[i])
         if drop:  # general rule for objects resting on something not reconstructed: lower onto what is below, flag
@@ -206,7 +227,9 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
 
     res = {"variant": variant, "push_order": order_by if variant == "push" else None,
            "max_push_m": max_push, "drop_to_contact": drop,
-           "n_push_over_cap": sum(1 for v in push.values() if "flag" in v),
+           "n_push_over_cap": sum(1 for v in push.values() if "flag" in v), "lift": lift,
+           "n_lifted": sum(1 for v in push.values() if "lift_m" in v),
+           "n_unresolved": sum(1 for v in push.values() if not v["resolved"]),
            "n_unsupported_gt_1cm": sum(1 for v in push.values() if v.get("unsupported_gt_1cm")), "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
            "n_objects": n, "n_moved_gt_2cm_from_start": sum(r["moved_gt_2cm_from_start"] for r in rows),
            "n_moved_gt_2cm_from_spec": sum(r["moved_gt_2cm_from_spec"] for r in rows),
@@ -237,6 +260,7 @@ def main():
     ap.add_argument("--order", choices=["lowest", "area"], default="lowest", help="push placement order")
     ap.add_argument("--max-push", type=float, help="m; objects needing more stay at the spec pose, flagged")
     ap.add_argument("--drop", action="store_true", help="after push: lower each object onto what is below it")
+    ap.add_argument("--lift", action="store_true", help="when no push within --max-push clears: lift straight up (stack)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     spec = json.loads(args.spec.read_text())
@@ -244,7 +268,8 @@ def main():
     W, H = 448 * UP, 252 * UP
     for v in args.variants:
         res = run(spec, v, args.out / (v if args.order == "lowest" or v != "push" else "push_area"), W, H,
-                  json.loads(args.bodies), ref, order_by=args.order, max_push=args.max_push, drop=args.drop)
+                  json.loads(args.bodies), ref, order_by=args.order, max_push=args.max_push, drop=args.drop,
+                  lift=args.lift)
         print(v, json.dumps({k: res[k] for k in res if k not in ("objects", "iou_start", "iou_after_settle", "phys")}))
         for r in res["objects"]:
             print(" ", r["label"], r["max_pen_at_spec_pose_mm"], r["max_pen_at_start_mm"], r["push"] and r["push"]["norm_m"],

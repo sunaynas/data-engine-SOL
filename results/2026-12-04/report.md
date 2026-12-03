@@ -392,6 +392,27 @@ SCENE=clip_A_task_general SEGMENTER=sam3 SPEND_CAP=0 SIMFOUNDRY_VLM_BACKEND=qwen
 bash probes/g_pipeline.sh ~/vla-recon/repos/SimFoundry/Data/clip_A_task_general runs/g-masks-epic1096/env_masks.npz runs/g4-epic1096-general '{"colander":"o0","wok":"o1","dish rack":"o2","cutting board":"o4","rice cooker":"o5"}' runs/r4-compare/ref_masks_960x540.npz
 ```
 
+## 6e. Stack rule for deep overlaps: tried, not used (added Thu)
+
+**What:** in §6d, 5 of 7 objects overlapped something by more than the 3 cm push cap and were left at their reconstructed pose,
+so the settle threw them apart (colander 58 mm inside the wok, thrown 1.13 m). The rebuilt wok is nearly flat inside (heightmap
+from above: inner surface 1.7 cm below its top), so no geometric container test can give it a hollow. Tried a general rule:
+past the cap, lift the object straight up until it clears the objects already placed (larger footprint first), then drop it.
+Same scene and pipeline as §6d, plus a size rule: objects whose largest extent is under 3 cm are discarded and listed.
+
+| | last week | §6d (FLUX + Qwen) | §6e (+ lift, + 3 cm rule) |
+|---|---|---|---|
+| objects | 4 | 7 | 6 (drain strainer, 1.9 cm, discarded) |
+| unresolved overlaps at start | n/a | 5 | 0 (4 lifted: colander 19.1 cm, wok 7.3, board 13.3, trash bag 5.1) |
+| max overlap at start | n/a | 58.3 mm | 0.0 mm |
+| moved > 2 cm from start | 4/4 | 5/7 | 2/6 (colander 1.16 m, trash bag 3.7 cm) |
+| mean IoU, 5 refs, start / after settle | 0.502 / 0.166 | 0.445 / 0.290 | 0.262 / 0.280 |
+
+**Result:** rejected. The rule clears every overlap, but each lift takes the object out of the place it occupies in the frame (the
+wok out of the rack, the board above it), so start IoU drops; the colander, tilted 43° (over the 30° levelling limit), ends up on
+one corner of its box 19 cm up and still slides off. `--lift` stays in `f1_settle.py` but is off in `g_pipeline.sh`; the 3 cm
+size rule stays on. Data: `data/g5/`, video `videos/g5_lift_rejected_input.mp4`, run `runs/g5-epic1096-stack`.
+
 ## Not run
 - **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.

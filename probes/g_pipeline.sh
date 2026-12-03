@@ -8,9 +8,11 @@
 #   2 env       r3_env_fit.py      counter / shelf / wall / floor box colliders from the frame depth; horizontal supports
 #                                  from all depth not under an object or the person (no counter prompt)
 #   3 snap      f1_snap.py         each object re-fitted to the same frame depth inside its stage-5 mask
-#   4 proxies   f5_proxies.py      box / open-tray colliders under the visual mesh; containers by geometry; levelling
+#   4 proxies   f5_proxies.py      objects under 3 cm discarded (listed); box / open-tray colliders under the visual
+#                                  mesh; containers by geometry; levelling
 #   5 bg        g_background.py    visual-only background mesh from the frame depth (holes: support planes)
-#   6 settle    f1_settle.py       push-out (largest footprint first, cap 3 cm), drop onto what is below, 2 s settle;
+#   6 settle    f1_settle.py       push-out (largest footprint first, cap 3 cm; --lift tried Dec 3 and not used, see
+#                                  report §6e), drop onto what is below, 2 s settle;
 #                                  rendered on the CPU (Mesa llvmpipe), so the shared GPU is not used
 set -euo pipefail
 SD=$(realpath "$1"); MASKS=$(realpath "$2"); OUT=$3
