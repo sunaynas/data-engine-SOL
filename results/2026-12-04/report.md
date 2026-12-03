@@ -413,6 +413,65 @@ wok out of the rack, the board above it), so start IoU drops; the colander, tilt
 one corner of its box 19 cm up and still slides off. `--lift` stays in `f1_settle.py` but is off in `g_pipeline.sh`; the 3 cm
 size rule stays on. Data: `data/g5/`, video `videos/g5_lift_rejected_input.mp4`, run `runs/g5-epic1096-stack`.
 
+## 6f. Two published settle methods, compared (added Thu)
+
+**Why:** instead of more hand-made rules (§6e), I read how recent single-image reconstruction papers place objects
+so they're physically valid, and reimplemented two of them on our pipeline.
+- REST3D (arXiv 2605.30338)
+- Real-to-Sim for cluttered scenes, "Real2Sim" (arXiv 2602.12633)
+- Also read: SimuScene (2606.03994) and CAST (2502.12894)
+
+None of the four handles a bowl rebuilt solid, or one object nested in another. All four optimise rotation as well as
+position; our push and lift moved objects in a straight line only.
+
+**Methods** (code `39b8799`; same scene and proxies as §6e, 3 cm rule on; CPU only):
+- **A. Sampled pose search** (`g_pose_search.py`, REST3D-style):
+  - Objects are placed lowest first (SimuScene's order).
+  - Each one gets a cross-entropy search over 6-DoF pose changes: 256 candidates × 8 rounds, top 5% kept.
+  - Every candidate is simulated in MuJoCo for 0.3 s.
+  - Energy: drift + disturbance to objects already placed + 2 × overlap + distance from the reconstructed pose.
+  - REST3D used 2,048 candidates × 15 rounds in Isaac Gym, with an overlap count where we use overlap depth.
+- **B. Real2Sim stage 1** (`g_sdf_opt.py`):
+  - Geometric support graph: parent chosen by H = (1 − gap)(1 − COM offset); proximity edges between objects whose bounding boxes overlap.
+  - Signed-distance penalties: overlap, plus a pull of 3 points onto the parent; an anchor to the reconstructed pose.
+  - All 6 poses optimised jointly with Adam (400 steps); signed distances taken on our box proxies.
+  - **Not reproduced:** their stage 2, differentiable physics (DiffSDFSim), which our install doesn't have. By the paper's
+    own ablation, stage 1 alone gives 58–61% stable objects, against 86–89% with stage 2.
+  - Weights, K and the normalisers aren't in the paper; I set them before running (module docstring).
+  - One reading of the paper: a best support score of 0 means no support.
+
+| | last week | §6d push, cap 3 cm | §6e lift | **§6f-A sampled search** | **§6f-B Real2Sim stage 1** |
+|---|---|---|---|---|---|
+| objects | 4 | 7 | 6 | 6 | 6 |
+| deepest object overlap at start | not measured | 58.3 mm | 0.0 mm | 32.9 mm | 58.0 mm |
+| moved > 2 cm during the 2 s settle | 4/4 | 5/7 | 2/6 | 2/6 | 3/6 |
+| colander moved during settle | not measured | 1.13 m | 1.16 m | **0.11 m** | 1.00 m |
+| wok moved during settle | n/a (missing) | 5.7 cm | 1.7 cm | 4.8 cm | 3.9 cm |
+| mean IoU, 5 refs, start / after settle | 0.502 / 0.166 | 0.445 / 0.290 | 0.262 / 0.280 | 0.432 / 0.201 | 0.431 / 0.299 |
+| method wall time (CPU) | n/a | not timed separately | not timed separately | 14.5 s (12,288 rollouts) | 41.2 s |
+| SimuScene bad-mesh flag (fall > 0.15 × height) | n/a | n/a | n/a | 5/6 | 5/6 |
+
+**Findings**
+- **A is the only method that keeps the colander in the scene.** It tilts the colander 35°, and after the settle the colander
+  rests against the wok and rack (figure, middle row). Its IoU after the settle (0.201) is still lower than B's: the
+  colander ends in front of the rice cooker, whose IoU drops from 0.707 to 0.172 though it moved only 1.3 mm.
+- **B does not remove deep overlaps.** Its penalty is the *mean* depth over surface samples, so a 58 mm overlap that
+  involves only a few samples barely registers against the anchor. The method assumes small overlaps after pose fitting.
+  Its support graph also can't name the wok as the colander's support: the colander sits so deep in the wok's box that
+  the wok's top is above the colander's centre of mass.
+- **The input frame shows what the overlap really is.** The wok and the colander are both upside down, drying, the colander
+  resting tilted on the wok's dome. The wok mesh (a dome) is right; the problem is its collision proxy, one flat-topped box
+  around a dome, whose corners overlap the colander's rim. REST3D and SimuScene collide with convex hulls (V-HACD), which
+  would fit a dome. **This is the next thing to try.**
+- **The board's IoU of 0 is a reconstruction error, not a settle one.** In the frame the board stands upright behind the
+  rack; the reconstruction has it almost flat (12° tilt, then levelled).
+- **SimuScene's bad-mesh test flags 5/6 in both A and B,** so as set it doesn't separate good meshes from bad ones. It divides
+  by height, which inflates the ratio for thin objects (board 1.6 cm tall).
+
+Figure `figures/g6_settle_methods_compare.jpg` (rows: §6d, A, B; start | after). Videos `videos/g6_search_input.mp4` and
+`videos/g7_real2sim_stage1_input.mp4`. Data `data/g6/`, `data/g7/`. Runs `runs/g6-epic1096-search`, `runs/g7-epic1096-sdf`.
+The pipeline (`g_pipeline.sh`) still uses the §6d push; nothing above has been adopted yet.
+
 ## Not run
 - **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.
