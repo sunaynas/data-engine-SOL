@@ -94,6 +94,24 @@ DROP_STEP_M, DROP_MAX_M, UNSUPPORTED_M = 0.002, 1.0, 0.01
 LIFT_STEP_M, LIFT_MAX_M = 0.002, 0.30  # stack rule: straight-up search when no push within the cap clears
 
 
+BAD_MESH_RHO = 0.15  # SimuScene's threshold
+
+
+def z_extent(m, d, body):
+    """world-z extent of a body's collision geoms (box geoms: exact corners; others: bounding sphere)."""
+    lo, hi = np.inf, -np.inf
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] != body or (m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0):
+            continue
+        Rg, pg = d.geom_xmat[g].reshape(3, 3), d.geom_xpos[g]
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
+            hz = np.abs(Rg[2]) @ m.geom_size[g]
+        else:
+            hz = m.geom_rbound[g]
+        lo, hi = min(lo, pg[2] - hz), max(hi, pg[2] + hz)
+    return float(hi - lo)
+
+
 def drop_to_contact(m, d, jadr_i, body, others):
     """lower one body straight down in DROP_STEP_M steps until it would penetrate a body in `others` (0 = world);
     it is left one step above that, i.e. resting within DROP_STEP_M. Returns the drop (m)."""
@@ -184,8 +202,23 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
                 e = push[spec["objects"][i]["iter"]]
                 e["drop_m"] = round(dz, 4)
                 e["unsupported_gt_1cm"] = dz > UNSUPPORTED_M
+    if variant == "search":  # sampled 6-DoF pose search, MuJoCo in the loop (probes/g_pose_search.py, report §6f)
+        from g_pose_search import search
+        t_s = time.perf_counter()
+        rep = search(m, d, bid, jadr, sorted(range(n), key=lambda i: low0[i]))
+        push = {spec["objects"][i]["iter"]: {**v, "resolved": True} for i, v in rep.items()}
+        search_wall_s = round(time.perf_counter() - t_s, 1)
+    elif variant == "sdf":  # Real2Sim stage 1: support graph + SDF penetration/contact + anchor (probes/g_sdf_opt.py)
+        from g_sdf_opt import optimise
+        t_s = time.perf_counter()
+        rep = optimise(m, d, bid, jadr)
+        push = {spec["objects"][i]["iter"]: {**v, "resolved": True} for i, v in rep.items()}
+        search_wall_s = round(time.perf_counter() - t_s, 1)
+    else:
+        search_wall_s = None
     mujoco.mj_forward(m, d)
     q_start = d.qpos.copy()
+    zext = [z_extent(m, d, b) for b in bid]
     pen_start = contacts_by_body(m, d)
     iou_start = score(m, d, bodies_iou, ref, out / "iou_start_overlay.png", FRAME)
     rec = Rec(m, d, ["input", "oblique"], W, H) if record else None
@@ -220,6 +253,10 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
             "moved_gt_2cm_from_start": disp_start > MOVED_M,
             "moved_gt_2cm_from_spec": disp_spec > MOVED_M,
             "final_speed_mps": round(float(np.linalg.norm(d.qvel[dadr[i]: dadr[i] + 3])), 4),
+            # SimuScene (arXiv 2606.03994) reconstruction-failure test: gravity-axis displacement over own height
+            "height_m": round(zext[i], 4),
+            "gravity_disp_over_height": round(abs(d.qpos[a + 2] - q_spec[a + 2]) / max(zext[i], 1e-6), 3),
+            "probable_bad_mesh": bool(abs(d.qpos[a + 2] - q_spec[a + 2]) / max(zext[i], 1e-6) > BAD_MESH_RHO),
         })
 
     def mean_iou(r):
@@ -229,7 +266,8 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
            "max_push_m": max_push, "drop_to_contact": drop,
            "n_push_over_cap": sum(1 for v in push.values() if "flag" in v), "lift": lift,
            "n_lifted": sum(1 for v in push.values() if "lift_m" in v),
-           "n_unresolved": sum(1 for v in push.values() if not v["resolved"]),
+           "n_unresolved": sum(1 for v in push.values() if not v.get("resolved", True)),
+           "search_wall_s": search_wall_s, "n_probable_bad_mesh": int(sum(r["probable_bad_mesh"] for r in rows)),
            "n_unsupported_gt_1cm": sum(1 for v in push.values() if v.get("unsupported_gt_1cm")), "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
            "n_objects": n, "n_moved_gt_2cm_from_start": sum(r["moved_gt_2cm_from_start"] for r in rows),
            "n_moved_gt_2cm_from_spec": sum(r["moved_gt_2cm_from_spec"] for r in rows),
