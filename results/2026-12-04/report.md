@@ -25,6 +25,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | **6f** | **Two published settle methods, added Thu** | **done** | Reimplemented a REST3D-style sampled 6-DoF pose search (MuJoCo in the loop) and Real2Sim stage 1 (SDF penalties on a support graph). Only the sampled search keeps the colander in the scene (moves 0.11 m vs 1.00 m); Real2Sim stage 1 leaves the 58 mm overlap. The input frame shows the wok and colander are **upside down**, the colander resting on the wok's dome: the wok's box collider was the problem. | §6f |
 | **6g** | **Convex-hull colliders + sampled search, added Thu** | **done; now the pipeline default** | Hulls cut the colander/wok overlap 58.3 → 1.8 mm. With 1 s rollouts the colander stays on the wok over 3 seeds (moves 3–6 cm); mean IoU after the settle **0.31–0.35** (§6d 0.290, last week 0.166). 3/6 still move > 2 cm. Pipeline end to end: 73 s on CPU. | §6g |
 | **6h** | **Invented board rejected, added Thu** | **running** | The flat "cutting board" is not in the photo: FLUX painted it in when it erased the dish rack, and SimFoundry's check for invented objects passed it (15% of its mask matches the frame, threshold 0.10). Rerun with SimFoundry's stricter shipped threshold 0.15 (rejects the board and the drain strainer). The real board, upright against the wall, is not reconstructed. | §6h |
+| **7** | **Second clip, whole clip with no per-scene input, added Thu** | **done** | EPIC `clip_B_room`: frame chosen by SimFoundry's heuristic; 3 objects (plate, knife labelled "lid", hob); the 0.15 rule rejected a FLUX-invented green disc. Settle: 1/3 move > 2 cm (max 2.1 cm), deepest start overlap 1.3 mm. Only 3 of ~8 counter objects are built. No IoU (no reference masks). | §7 |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -513,8 +514,47 @@ every variant tried on this frame, across 3 seeds.
 Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; search 1 s). Video
 `videos/g8_hull_search_1s_input.mp4`. Data `data/g8/`. Run `runs/g8-epic1096-hull`.
 
+## 7. Second clip: EPIC `clip_B_room`, whole clip with no per-scene input (added Thu)
+
+**What:** the first scene other than EPIC frame 1096. One script, `probes/g_clip.sh` (code at `96e5a59` + the `include_invalid` fix), with no per-clip settings:
+1. SimFoundry stages 3–4, with **SimFoundry's own heuristic frame choice** (`img_idx=auto`, `mode=heuristic`, no VLM call): it picked frame index 3, `frame_0460`.
+2. Object names from the fixed Qwen prompt: gas stove, plates, spoon, bottle, container, lid, jar.
+3. SAM 3 environment masks with the fixed prompts.
+4. SimFoundry stages 5–12 with FLUX + Qwen, `SPEND_CAP=0`, and the invented-object threshold 0.15 **with `s6_upsample.include_invalid=false`** (§6h: without it the threshold does nothing).
+5. The general pipeline: hulls, 1 s sampled search, 2 s settle.
+
+Before each GPU step the script checks `nvidia-smi` and waits while another user is on the card (`probes/gpu_wait.sh`). No waits were needed.
+
+**What SimFoundry kept:**
+
+| stage-5 step | label | match with the real frame | kept? | actually |
+|---|---|---|---|---|
+| 0 | lid | 1.00 | yes | the **knife** on the right-hand plate (mislabelled) |
+| 1 | plates | 0.94 | yes | the right-hand plate |
+| 2 | lid | **0.001** | **no (0.15 rule)** | a green disc FLUX painted in where the plate was: **invented, correctly rejected** |
+| 3 | gas stove | 1.00 | yes | the hob (built into the counter, but rebuilt as a loose object) |
+
+Spoon, bottle, container and jar were detected but dropped by SimFoundry's stage-5 pruning; the log doesn't say why. **Not reconstructed:** the left-hand bowl with the spoon, the yellow jar, the brown container, the red lid (left edge). The chosen frame is motion-blurred.
+
+**Settle** (3 objects; no reference masks for this clip, so **no IoU**):
+
+| | clip B | EPIC 1096, §6g (for scale) |
+|---|---|---|
+| objects | 3 | 6 |
+| deepest overlap at reconstructed pose | 20.4 mm (hob vs counter) | 57.0 mm |
+| deepest object overlap at start | 1.3 mm | 9.9 mm |
+| moved > 2 cm during the 2 s settle | **1/3** (plate 2.1 cm; knife 1.9 cm; hob 0) | 3/6 |
+| search wall time | 16.3 s | 46.5 s |
+| SimuScene bad-mesh flag | 3/3 (not informative, §6f) | 3/6 |
+
+**GPU** (`stages.tsv`; times include waiting for our own GPU lock): stage 5 501 s / peak 20,781 MiB; 6 298 s / 4,144; 7 195 s / 18,008; 8 61 s / 5,400; 11 114 s / 2,932; 3, 4, 10, 12 short (stage 3's 392 s is mostly lock wait, see `runs/b-clipB-general-stopped`). $0: no ledger file.
+
+**Read:** the general pipeline runs end to end on a second clip with no per-clip input, and the scene it builds settles (max 2.1 cm). But it builds only 3 of the roughly 8 objects on the counter, and one of the 3 is mislabelled. On this clip, **coverage, not physics, is the limit.**
+
+Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Video `videos/b1_clipB_settle_input.mp4`. Data `data/b1/`. Runs `runs/b-clipB-general`.
+
 ## Not run
-- **General pipeline on any scene other than EPIC frame 1096.** Every §6c–6h number is from one frame. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only); the one other local clip, `clip_B_room` (EPIC), is queued after §6h.
+- **More than two scenes.** §6c–6h are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
