@@ -28,7 +28,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | **6h** | **Invented objects; SimFoundry repeatability, added Thu** | **done** | The flat "cutting board" is not in the photo: FLUX painted it in when erasing the rack. With SimFoundry's 0.15 threshold **and** `include_invalid=false` (the shipped config ignores the threshold), the invented board and the drain strainer are gone. **Three runs of stages 6–12 on identical input differ widely** (mean IoU at start 0.23–0.42; wok IoU 0.04–0.62), so single-run IoU is uncertain by about ±0.2. The settle holds in all three. | §6h |
 | **6i** | **Seeded SimFoundry + best-of-3, added Thu night** | **done** | Two randomness sources were unseeded (stage 6 FLUX, stage 8 restarts); seeded them in SimFoundry (`f48fcab`): seed 0 run twice gives **identical** stage-6 images. Best-of-3 keeps the seed whose settled scene best matches SimFoundry's own masks (no reference masks used). It picked **seed 0**, which is also best on the reference IoU (after settle **0.344** vs 0.266 / 0.259); same order on the three unseeded runs. Picking costs 3 min CPU after ~3 × 20 min GPU. | §6i |
 | **7** | **Second clip, whole clip with no per-scene input, added Thu** | **done** | EPIC `clip_B_room`: frame chosen by SimFoundry's heuristic; 3 objects (plate, knife labelled "lid", hob); the 0.15 rule rejected a FLUX-invented green disc. Settle: 1/3 move > 2 cm (max 2.1 cm), deepest start overlap 1.3 mm. Only 3 of ~8 counter objects are built. No IoU (no reference masks). | §7 |
-| **8** | **Whole video: place objects using several frames (added Fri early)** | **done on EPIC 1096, 3 seeds** | SimFoundry's stage 2 (Depth Anything 3) already estimates camera poses for 15 frames; only one was used. SAM 3 masks in the other frames + a 5-number fit per object (position, size, heading). On frames held out of the fit, IoU rises in **3 of 3 seeds** (0.474→0.518, 0.464→0.505, 0.502→0.538) and the deepest object overlap drops in 3 of 3 (11.5→1.2, 25.0→1.6, 20.6→8.8 mm). After the physics settle it helps seed 0 (reference IoU 0.344→**0.404**, wok no longer lost) but not seeds 1–2 (0.266→0.279, 0.259→0.232): bad meshes still get thrown. CPU 30 s per seed + 12 s GPU. | §8 |
+| **8** | **Whole video: place objects using several frames (added Fri early)** | **done on EPIC 1096, 3 seeds** | SimFoundry's stage 2 (Depth Anything 3) already estimates camera poses for 15 frames; only one was used. SAM 3 masks in the other frames + a 5-number fit per object (position, size, heading). On frames held out of the fit, IoU rises in **3 of 3 seeds** (0.474→0.518, 0.464→0.505, 0.502→0.538) and the deepest object overlap drops in 3 of 3 (11.5→1.2, 25.0→1.6, 20.6→8.8 mm). After the physics settle it helps seed 0 (reference IoU 0.344→**0.404**, wok no longer lost) but not seeds 1–2 (0.266→0.279, 0.259→0.232): bad meshes still get thrown. Now in `g_clip.sh` / `g_pipeline.sh` with a fixed frame rule and a no-overlap term: reference IoU after settle **0.545 / 0.316 / 0.331** vs 0.344 / 0.266 / 0.259 (3 of 3 up); held-out views flat; seed 0's collider overlap worse (53 mm). Clip B: nothing to fit (frames 3 s apart). | §8 |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -805,9 +805,48 @@ python probes/w2_multiview_fit.py --spec runs/g13-best-of-3/seed0/3_snap/scene_s
 python probes/w3_eval_views.py --spec <snap spec> <fit spec> --names snap mvfit --masks runs/w1-masks-c1096s0 --frames 0,3,5 --out <json>
 ```
 
+**In the pipeline (added Fri, after the above).** `g_clip.sh` now runs `w1_track_masks.py` after SimFoundry (GPU,
+seconds) and `g_pipeline.sh` runs the fit when `MV_MASKS` is set, with two changes found while doing it:
+- **Fixed frame rule** instead of hand-picked frames: of the frames with masks, every third is held out and scored,
+  the rest are fitted. On EPIC 1096 this fits frames 0, 3, 4 and holds out 1 and 5.
+- **No-overlap term.** With that rule, frame 0 gives the dish rack a second mask; the fit shrank it (×0.86) and moved
+  it 6.3 cm, and the colander and wok ended up 109 mm inside it (54 mm after the search; 3 of 5 moved). The fit had no
+  notion that solids cannot overlap. Added, as in CAST / Real2Sim: penalty = fraction of an object's surface points
+  inside another object's voxel shell (both ways), weight 1 against (1 − IoU). SimFoundry's meshes are not watertight,
+  so only the shell counts as solid.
+
+Results, pipeline as committed (auto frames + no-overlap term), EPIC 1096, seeds 0 / 1 / 2:
+
+| | snap only (§6i) | pipeline with multi-view fit |
+|---|---|---|
+| reference IoU, input frame, after settle | 0.344 / 0.266 / 0.259 | **0.545 / 0.316 / 0.331** |
+| reference IoU, input frame, start | 0.296 / 0.485 / 0.406 | 0.560 / 0.602 / 0.589 |
+| held-out IoU (frames 1, 5), before settle | 0.523 / 0.531 / 0.561 | 0.528 / 0.512 / 0.564 |
+| deepest object overlap at start (MuJoCo, hull colliders) | 11.5 / 25.0 / 20.6 mm | 53.3 / 2.5 / 6.6 mm |
+| moved > 2 cm during the settle | 1 / 3 / 3 of 5 | 3 / 3 / 2 of 5 |
+| fit's own overlap measure, strainer before → after | — | 0.23→0.04 / 0.12→0.03 / 0.02→0.00 |
+
+- **The reference IoU after the settle rises in 3 of 3 seeds** (mean 0.290 → 0.397); seed 0 reaches 0.545, the
+  highest on this frame in any run this week (§6b 0.436).
+- **Held-out views are flat with this split** (−0.019 to +0.005), unlike the +0.04 with the hand-picked split above,
+  so the held-out gain depends on which frames are held out; with 5 frames that see the area, either result is a
+  small sample.
+- **Seed 0's physics got worse** (53 mm deepest overlap, 3 of 5 move): the fit checks overlap on the visual meshes,
+  but physics uses convex-hull colliders, and the upside-down colander's hull is much fatter than the colander.
+  Checking overlap on the colliders instead is the next fix.
+
+**Clip B through `g_clip.sh` (resumed at the pipeline, new run dir): the step found nothing to fit and left the scene
+unchanged** (1 of 3 move, 1.3 mm, as §7). Not a bug: clip B's 15 subsampled frames are ~3 s apart and the camera moves
+~1 m between them; the stove is in view only in the input frame (13% of it in frame 2, where DA3's depth disagrees by
+11%). Clips like this need DA3 on denser frames near the input frame.
+
+Data `data/w/pipeline_seed{0,1,2}/`, `data/w/clipB/`. Runs `runs/g14b-pipeline-mv-seed{0,1,2}`, `runs/b-clipB-mv`
+(`runs/g14-pipeline-mv-seed0`: the run without the no-overlap term). CPU ~2.5 min per scene for the pipeline; GPU
+12 s per clip for the masks.
+
 ## Not run
 - **More than two scenes.** §6c–6i are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
-- **Whole video (§8), next:** run DA3 on more frames of the part that sees the scene (only 6 of 15 do); fit the rack and other objects with masks in one frame only; add it to `g_clip.sh`; clip B and EgoDex; check the SAM 3 masks by hand.
+- **Whole video (§8), next:** run DA3 on more frames of the part that sees the scene (only 6 of 15 do); fit the rack and other objects with masks in one frame only; check overlap on the hull colliders, not the visual meshes; clip B (needs denser DA3 frames) and EgoDex; check the SAM 3 masks by hand.
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.

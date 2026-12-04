@@ -3,6 +3,8 @@
 # that best matches the frame (g_select.py: settled scene vs SimFoundry's own stage-5 masks; references never read).
 # Usage: g_best_of.sh <env_masks.npz> <out_dir> <scene_dir_seed0> <scene_dir_seed1> ... [-- <iou_bodies_json> <iou_ref_npz>]
 # The optional IoU evaluation runs after the choice is made and is reported for every seed, so the choice can be checked.
+# MV_MASKS=<w1_track_masks.py dir>, if set, is passed to g_pipeline.sh (multi-view fit, §8); seeds share stage 5, so
+# one mask dir serves all of them.
 set -euo pipefail
 MASKS=$(realpath "$1"); OUT=$(realpath -m "$2"); shift 2
 SCENES=(); while [[ $# -gt 0 && $1 != "--" ]]; do SCENES+=("$1"); shift; done

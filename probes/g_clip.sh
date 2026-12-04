@@ -8,7 +8,10 @@
 #   list   g_object_list.py: object names from one fixed Qwen3-VL prompt on that frame
 #   masks  r3_env_masks.py: SAM 3 counter / wall / hand masks on that frame (fixed prompts)
 #   5-12   SimFoundry: FLUX removal + completion, Qwen text calls, invented-object threshold 0.15 (§6h), SPEND_CAP=0
-#   pipe   g_pipeline.sh: env fit, snap, hull proxies, background, sampled-search settle (no IoU: no reference masks)
+#   mv     w1_track_masks.py: SAM 3 masks of every object in the clip's other frames (GPU, seconds); skipped if
+#          <run_dir>/mv_masks/masks.npz exists. Its object list comes from r1_build_mjcf.py (CPU) in <run_dir>/mv_build.
+#   pipe   g_pipeline.sh with MV_MASKS: env fit, snap, multi-view fit (§8; every third frame with masks held out and
+#          scored), hull proxies, background, sampled-search settle (no IoU on the input frame: no reference masks)
 # GPU steps take ~/vla-recon/.gpu_big.lock (a_recon_stages.sh) and are logged with peak memory in <run_dir>/stages.tsv.
 # Before every GPU step, gpu_wait.sh blocks while another user's process is on the GPU (waits in gpu_waits.log), so
 # someone arriving mid-run waits at most one stage. stages.tsv "time" includes any wait for our own GPU lock.
@@ -57,4 +60,10 @@ fi
 
 case $FROM in 3|5) XFORMERS_IGNORE_FLASH_VERSION_CHECK=1 stages "5 6" "$FC" ;; 6) XFORMERS_IGNORE_FLASH_VERSION_CHECK=1 stages "6" "$FC" ;; esac
 case $FROM in 3|5|6|7) stages "7 8 10 11 12" "$FC" ;; esac
-bash "$P/g_pipeline.sh" "$SF/Data/$SCENE" "$RUN/env_masks/env_masks.npz" "$RUN/pipeline"
+if [[ ! -f "$RUN/mv_masks/masks.npz" ]]; then
+  nice ~/miniconda3/envs/ie/bin/python "$P/r1_build_mjcf.py" --scene-dir "$SF/Data/$SCENE" --out "$RUN/mv_build" > "$RUN/mv_build.log"
+  "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
+  (cd "$P" && flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY w1_track_masks.py --spec "$RUN/mv_build/scene_spec.json" \
+    --out "$RUN/mv_masks") > "$RUN/mv_masks.log" 2>&1
+fi
+MV_MASKS="$RUN/mv_masks" bash "$P/g_pipeline.sh" "$SF/Data/$SCENE" "$RUN/env_masks/env_masks.npz" "$RUN/pipeline"

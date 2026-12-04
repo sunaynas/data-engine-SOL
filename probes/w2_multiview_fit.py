@@ -11,6 +11,8 @@ scale about the object's centre (1) and yaw about world z (1). Score = mean over
 object's VISIBLE pixels (all objects rendered together with a z-buffer, so occlusion counts) and its mask:
   input frame   stage-5 mask minus the masks of objects removed before it (what is visible in the real frame; as f1_snap)
   other frames  w1_track_masks.py SAM 3 masks (frames listed in --fit-frames only; the rest are held out for scoring)
+--fit-frames auto (the general pipeline): of the other frames that have at least one object mask, sorted, every
+third (positions 1, 4, 7, ...) is held out for w3_eval_views.py and the rest are fitted; recorded in mv_fit.json.
 Optimiser: cross-entropy method per object (SAMPLES x ITERS), objects in stage-5 order, ROUNDS passes. An object
 with masks in fewer than MIN_FRAMES fit frames keeps its pose (recorded).
 Rendering for the fit: surface points splatted into a z-buffer at half resolution (224x126), 3x3 closing per object.
@@ -34,6 +36,11 @@ N_PTS = 15000
 SAMPLES, ITERS, ELITE, ROUNDS = 48, 8, 8, 2
 SIG_T, SIG_LOGS, SIG_YAW = 0.03, 0.10, np.radians(10)
 MIN_FRAMES = 2       # incl. the input frame
+# no-overlap term (as in CAST / Real2Sim: fit to the images AND keep solids apart): occupancy = each visual mesh's
+# voxel shell (pitch = largest extent / VOX_DIV; SimFoundry meshes are not watertight, so the inside cannot be filled;
+# for the thin-walled objects that stack, the shell is the material). Penalty = fraction of the object's surface points
+# inside another object's shell + fraction of the other objects' points inside it, times W_PEN.
+VOX_DIV, N_PEN_PTS, W_PEN = 96, 2000, 1.0
 
 
 def h(E):
@@ -79,6 +86,35 @@ class Scene:
             p, _ = trimesh.sample.sample_surface(m, N_PTS, seed=0)
             self.pts.append(np.asarray(p))
         self.pose = [self.base(o) for o in self.objs]  # (R, t, s) with s = visual_scale
+        self.occ = []
+        for o in self.objs:
+            m = trimesh.load(o["visual"], force="mesh")
+            v = m.voxelized(m.extents.max() / VOX_DIV)
+            self.occ.append((v.matrix.copy(), np.linalg.inv(v.transform)))
+        self.pen_pts = [p[:: max(1, len(p) // N_PEN_PTS)] for p in self.pts]
+
+    def inside(self, j, Pw, pose_j=None):
+        """fraction of world points Pw inside object j's voxel shell."""
+        Rm, t, s = pose_j or self.pose[j]
+        loc = ((Pw - t) @ Rm) / s
+        M, Tinv = self.occ[j]
+        idx = np.round(loc @ Tinv[:3, :3].T + Tinv[:3, 3]).astype(int)
+        ok = ((idx >= 0) & (idx < M.shape)).all(1)
+        hit = np.zeros(len(Pw), bool)
+        hit[ok] = M[idx[ok, 0], idx[ok, 1], idx[ok, 2]]
+        return float(hit.mean())
+
+    def penetration(self, i, pose=None):
+        pose = pose or self.pose[i]
+        Rm, t, s = pose
+        Pi = (self.pen_pts[i] * s) @ Rm.T + t
+        tot = 0.0
+        for j in range(len(self.objs)):
+            if j == i:
+                continue
+            Rj, tj, sj = self.pose[j]
+            tot += self.inside(j, Pi) + self.inside(i, (self.pen_pts[j] * sj) @ Rj.T + tj, pose)
+        return tot
 
     @staticmethod
     def base(o):
@@ -126,7 +162,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path, help="3_snap/scene_spec.json")
     ap.add_argument("--masks", required=True, type=Path, help="w1_track_masks.py output dir")
-    ap.add_argument("--fit-frames", required=True, help="comma list of OTHER frames used for fitting (input frame always used)")
+    ap.add_argument("--fit-frames", required=True, help='comma list of OTHER frames used for fitting (input frame always used), or "auto"')
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
@@ -136,7 +172,13 @@ def main():
     cams = cameras(spec)
     mz = np.load(args.masks / "masks.npz")
     vis_in = input_visible_masks(spec)
-    fit_frames = [a] + [int(x) for x in args.fit_frames.split(",")]
+    seen = sorted({int(k.split("_")[0][1:]) for k in mz.files} - {a})
+    if args.fit_frames == "auto":
+        held = seen[1::3]
+        fit_frames = [a] + [b for b in seen if b not in held]
+    else:
+        fit_frames = [a] + [int(x) for x in args.fit_frames.split(",")]
+        held = [b for b in seen if b not in fit_frames]
     targets = {}  # (frame, object index) -> half-res mask
     for i, o in enumerate(spec["objects"]):
         targets[(a, i)] = down(vis_in[o["iter"]])
@@ -146,20 +188,25 @@ def main():
                 targets[(b, i)] = down(mz[k])
     sc = Scene(spec)
     rng = np.random.default_rng(args.seed)
-    rep = {"fit_frames": fit_frames, "input_frame": a, "params": "translation xyz, log-scale, yaw (world z)",
+    rep = {"fit_frames": fit_frames, "heldout_frames": held, "frames_with_masks": seen, "input_frame": a, "params": "translation xyz, log-scale, yaw (world z)",
+           "objective": "mean(1 - IoU) over fit frames + W_PEN * overlap (fractions of surface points inside other objects' voxel shells)",
+           "w_pen": W_PEN, "vox_div": VOX_DIV,
            "cem": {"samples": SAMPLES, "iters": ITERS, "elite": ELITE, "rounds": ROUNDS,
                    "sigma_t_m": SIG_T, "sigma_logscale": SIG_LOGS, "sigma_yaw_deg": float(np.degrees(SIG_YAW))},
            "objects": {}}
 
-    def score(i, pose=None):
+    def score(i, pose=None, parts=False):
         fr = [b for b in fit_frames if (b, i) in targets]
-        return float(np.mean([1 - iou(sc.labels(cams[b], (i, pose) if pose else None) == i, targets[(b, i)]) for b in fr]))
+        sil = float(np.mean([1 - iou(sc.labels(cams[b], (i, pose) if pose else None) == i, targets[(b, i)]) for b in fr]))
+        pen = sc.penetration(i, pose)
+        return (sil, pen) if parts else sil + W_PEN * pen
 
     start = [tuple(p) for p in sc.pose]
     for i, o in enumerate(spec["objects"]):
         fr = [b for b in fit_frames if (b, i) in targets]
+        sil, pen = score(i, parts=True)
         rep["objects"][f"o{i}"] = {"label": o["label"], "iter": o["iter"], "frames": fr,
-                                   "score_before": round(1 - score(i), 4)}
+                                   "score_before": round(1 - sil, 4), "overlap_before": round(pen, 4)}
     for rnd in range(ROUNDS):
         for i, o in enumerate(spec["objects"]):
             fr = rep["objects"][f"o{i}"]["frames"]
@@ -186,13 +233,14 @@ def main():
                     best = (float(f.min()), X[np.argmin(f)].copy())
                 mu, sig = el.mean(0), np.maximum(el.std(0), [0.002] * 3 + [0.005, np.radians(0.5)])
             sc.pose[i] = pose_of(best[1])
-            print(f"round {rnd} o{i} {o['label']}: score {1 - best[0]:.3f}", flush=True)
+            print(f"round {rnd} o{i} {o['label']}: objective {best[0]:.3f}", flush=True)
     for i, o in enumerate(spec["objects"]):
         r = rep["objects"][f"o{i}"]
         Rm, t, s = sc.pose[i]
         R0, t0, s0 = start[i]
         k = s / s0
-        r.update(score_after=round(1 - score(i), 4), scale_change=round(k, 4),
+        sil, pen = score(i, parts=True)
+        r.update(score_after=round(1 - sil, 4), overlap_after=round(pen, 4), scale_change=round(k, 4),
                  translation_m=np.round(t - t0, 4).tolist(),
                  centre_shift_m=round(float(np.linalg.norm(sc.world_pts(i).mean(0) - sc.world_pts(i, start[i]).mean(0))), 4),
                  yaw_change_deg=round(float(np.degrees(R.from_matrix(Rm @ R0.T).magnitude())), 2))
