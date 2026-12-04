@@ -48,6 +48,56 @@ def rot_between(a, b):
     return np.eye(3) + vx + vx @ vx / (1 + c)
 
 
+def tray_or_solid(mesh, T, e, Rw, wall, cavity_min_m, cavity_min_frac, container_override=None):
+    """container test and open-tray boxes for a mesh already scaled to its size, OBB (T, e) in the object frame, object
+    rotation Rw in world. Returns (container, boxes, floor_above_bottom, cavity_depth, k = OBB axis closest to world z).
+    Shared by f5_proxies.main and w2_multiview_fit (so the fit's overlap check uses the colliders physics will use)."""
+    z = np.array([0, 0, 1.0])
+    A = Rw @ T[:3, :3]
+    k = int(np.argmax(np.abs(A.T @ z)))
+    s_down = -np.sign(A[:, k] @ z) or -1.0  # OBB-local sign along axis k that points down in world
+    qb = R2q(T[:3, :3])
+    c = T[:3, 3]
+    ax = T[:3, :3]
+    boxes = []
+    t = wall
+    half = e / 2
+    # floor height: along the down axis, the 1 cm bin with the most upward-facing visual surface area inside the
+    # inner 60% of the footprint (a rack's grid deck, a wok's bottom; a solid object's top); default = the box top
+    pts, fidx = trimesh.sample.sample_surface(mesh, 40000, seed=0)
+    loc = (pts - c) @ ax  # OBB-local coordinates
+    nl = mesh.face_normals[fidx] @ ax
+    others = [j for j in range(3) if j != k]
+    inner = np.all([np.abs(loc[:, j]) < 0.6 * half[j] for j in others], axis=0)
+    upf = inner & (-s_down * nl[:, k] > 0.9)  # normal points up in world
+    h = -s_down * loc[:, k]  # height above the box centre, world-up positive
+    floor_h = half[k]
+    if upf.sum() > 50:
+        bins = np.arange(-half[k], half[k] + 0.01, 0.01)
+        cnt, _ = np.histogram(h[upf], bins)
+        b = int(np.argmax(cnt))
+        floor_h = float(np.median(h[upf][(h[upf] >= bins[b]) & (h[upf] < bins[b + 1])]))
+    cavity = float(half[k] - floor_h)  # how far the floor is sunk below the box top
+    if container_override is not None:
+        container = container_override
+    else:
+        container = cavity >= max(cavity_min_m, cavity_min_frac * e[k])
+    floor = None
+    if container:
+        floor = round(float(floor_h + half[k]), 4)  # above the box bottom
+        hb = half.copy()
+        hb[k] = (floor_h + half[k]) / 2 + t / 2  # solid from the box bottom up to the floor
+        boxes.append({"pos": (c + s_down * (half[k] - hb[k]) * ax[:, k]).tolist(), "half": hb.tolist(), "quat": qb})
+        for j in range(3):
+            if j == k:
+                continue
+            for sg in (-1, 1):
+                hw = half.copy()
+                hw[j] = t / 2
+                boxes.append({"pos": (c + sg * (half[j] - t / 2) * ax[:, j]).tolist(), "half": hw.tolist(), "quat": qb})
+    return container, boxes, floor, cavity, k
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path)
@@ -95,47 +145,11 @@ def main():
             pw = com + Rl @ (pw - com)
             Rw = Rl @ Rw
             o["init_pos"], o["init_quat_wxyz"] = pw.tolist(), R2q(Rw)
-        A = Rw @ T[:3, :3]
-        s_down = -np.sign(A[:, k] @ z) or -1.0  # OBB-local sign along axis k that points down in world
+        container, boxes, floor, cavity, k = tray_or_solid(
+            mesh, T, e, Rw, args.wall, args.cavity_min_m, args.cavity_min_frac,
+            None if args.containers is None else o["label"] in args.containers)
         qb = R2q(T[:3, :3])
         c = T[:3, 3]
-        ax = T[:3, :3]
-        boxes = []
-        t = args.wall
-        half = e / 2
-        # floor height: along the down axis, the 1 cm bin with the most upward-facing visual surface area inside the
-        # inner 60% of the footprint (a rack's grid deck, a wok's bottom; a solid object's top); default = the box top
-        pts, fidx = trimesh.sample.sample_surface(mesh, 40000, seed=0)
-        loc = (pts - c) @ ax  # OBB-local coordinates
-        nl = mesh.face_normals[fidx] @ ax
-        others = [j for j in range(3) if j != k]
-        inner = np.all([np.abs(loc[:, j]) < 0.6 * half[j] for j in others], axis=0)
-        upf = inner & (-s_down * nl[:, k] > 0.9)  # normal points up in world
-        h = -s_down * loc[:, k]  # height above the box centre, world-up positive
-        floor_h = half[k]
-        if upf.sum() > 50:
-            bins = np.arange(-half[k], half[k] + 0.01, 0.01)
-            cnt, _ = np.histogram(h[upf], bins)
-            b = int(np.argmax(cnt))
-            floor_h = float(np.median(h[upf][(h[upf] >= bins[b]) & (h[upf] < bins[b + 1])]))
-        cavity = float(half[k] - floor_h)  # how far the floor is sunk below the box top
-        if args.containers is not None:
-            container = o["label"] in args.containers
-        else:
-            container = cavity >= max(args.cavity_min_m, args.cavity_min_frac * e[k])
-        floor = None
-        if container:
-            floor = round(float(floor_h + half[k]), 4)  # above the box bottom
-            hb = half.copy()
-            hb[k] = (floor_h + half[k]) / 2 + t / 2  # solid from the box bottom up to the floor
-            boxes.append({"pos": (c + s_down * (half[k] - hb[k]) * ax[:, k]).tolist(), "half": hb.tolist(), "quat": qb})
-            for j in range(3):
-                if j == k:
-                    continue
-                for sg in (-1, 1):
-                    hw = half.copy()
-                    hw[j] = t / 2
-                    boxes.append({"pos": (c + sg * (half[j] - t / 2) * ax[:, j]).tolist(), "half": hw.tolist(), "quat": qb})
         hulls = []
         if not container and args.proxy == "hull":
             hp = (args.out / f"hull_{o.get('iter', i)}.obj").resolve()

@@ -29,18 +29,23 @@ from PIL import Image
 from scipy.ndimage import binary_closing
 from scipy.spatial.transform import Rotation as R
 
+from f5_proxies import q2R, tray_or_solid
 from g_background import H0, W0, frame_crop_box
+from scipy.spatial import ConvexHull
 
 SS = 2               # fit renders at (W0/SS, H0/SS)
 N_PTS = 15000
 SAMPLES, ITERS, ELITE, ROUNDS = 48, 8, 8, 2
 SIG_T, SIG_LOGS, SIG_YAW = 0.03, 0.10, np.radians(10)
 MIN_FRAMES = 2       # incl. the input frame
-# no-overlap term (as in CAST / Real2Sim: fit to the images AND keep solids apart): occupancy = each visual mesh's
-# voxel shell (pitch = largest extent / VOX_DIV; SimFoundry meshes are not watertight, so the inside cannot be filled;
-# for the thin-walled objects that stack, the shell is the material). Penalty = fraction of the object's surface points
-# inside another object's shell + fraction of the other objects' points inside it, times W_PEN.
-VOX_DIV, N_PEN_PTS, W_PEN = 96, 2000, 1.0
+# no-overlap term (as in CAST / Real2Sim: fit to the images AND keep solids apart), on the SAME colliders physics will
+# use (f5_proxies.tray_or_solid, --proxy hull: convex hull of the visual mesh, or an open tray of boxes for containers),
+# built once at the start pose (the fit's yaw/scale/translation do not change which axis is up; f5's later levelling
+# of up to 30 deg is not applied here). Every piece is convex, so "inside" is exact. Penalty = fraction of the object's
+# collider-surface points inside another object's collider (deeper than PEN_TOL) + the same for the other objects'
+# points inside it, times W_PEN. (Dec 4: a first version on the visual meshes' voxel shells let the fit pass while the
+# hull colliders overlapped 53 mm.)
+N_PEN_PTS, W_PEN, PEN_TOL = 2000, 1.0, 0.001
 
 
 def h(E):
@@ -86,34 +91,55 @@ class Scene:
             p, _ = trimesh.sample.sample_surface(m, N_PTS, seed=0)
             self.pts.append(np.asarray(p))
         self.pose = [self.base(o) for o in self.objs]  # (R, t, s) with s = visual_scale
-        self.occ = []
-        for o in self.objs:
+        self.col = []  # per object: (s_ref, [(kind, data)], surface points), in the object frame scaled by s_ref
+        for o, (R0, _, s_ref) in zip(self.objs, self.pose):
             m = trimesh.load(o["visual"], force="mesh")
-            v = m.voxelized(m.extents.max() / VOX_DIV)
-            self.occ.append((v.matrix.copy(), np.linalg.inv(v.transform)))
-        self.pen_pts = [p[:: max(1, len(p) // N_PEN_PTS)] for p in self.pts]
+            m.apply_scale(s_ref)
+            obb = m.bounding_box_oriented
+            T, e = np.asarray(obb.primitive.transform), np.asarray(obb.primitive.extents)
+            container, boxes, _, _, _ = tray_or_solid(m, T, e, R0, 0.01, 0.02, 0.25)
+            pieces, surf = [], []
+            if container:
+                for bx in boxes:
+                    Rb, pos, half = q2R(bx["quat"]), np.asarray(bx["pos"]), np.asarray(bx["half"])
+                    pieces.append(("box", (Rb, pos, half)))
+                    tf = np.eye(4)
+                    tf[:3, :3], tf[:3, 3] = Rb, pos
+                    surf.append(trimesh.creation.box(extents=2 * half, transform=tf).sample(N_PEN_PTS // len(boxes)))
+            else:
+                hull = m.convex_hull
+                pieces.append(("hull", ConvexHull(hull.vertices).equations))
+                surf.append(hull.sample(N_PEN_PTS))
+            self.col.append((s_ref, pieces, np.concatenate(surf), "open tray" if container else "convex hull"))
+
+    def to_local(self, j, Pw, pose_j=None):
+        Rm, t, s = pose_j or self.pose[j]
+        return ((Pw - t) @ Rm) * (self.col[j][0] / s)
+
+    def col_world(self, i, pose=None):
+        Rm, t, s = pose or self.pose[i]
+        return (self.col[i][2] * (s / self.col[i][0])) @ Rm.T + t
 
     def inside(self, j, Pw, pose_j=None):
-        """fraction of world points Pw inside object j's voxel shell."""
-        Rm, t, s = pose_j or self.pose[j]
-        loc = ((Pw - t) @ Rm) / s
-        M, Tinv = self.occ[j]
-        idx = np.round(loc @ Tinv[:3, :3].T + Tinv[:3, 3]).astype(int)
-        ok = ((idx >= 0) & (idx < M.shape)).all(1)
-        hit = np.zeros(len(Pw), bool)
-        hit[ok] = M[idx[ok, 0], idx[ok, 1], idx[ok, 2]]
+        """fraction of world points Pw inside object j's collider (any piece), deeper than PEN_TOL."""
+        L = self.to_local(j, Pw, pose_j)
+        hit = np.zeros(len(L), bool)
+        for kind, d in self.col[j][1]:
+            if kind == "hull":
+                hit |= (L @ d[:, :3].T + d[:, 3] < -PEN_TOL).all(1)
+            else:
+                Rb, pos, half = d
+                hit |= (np.abs((L - pos) @ Rb) < half - PEN_TOL).all(1)
         return float(hit.mean())
 
     def penetration(self, i, pose=None):
         pose = pose or self.pose[i]
-        Rm, t, s = pose
-        Pi = (self.pen_pts[i] * s) @ Rm.T + t
+        Pi = self.col_world(i, pose)
         tot = 0.0
         for j in range(len(self.objs)):
             if j == i:
                 continue
-            Rj, tj, sj = self.pose[j]
-            tot += self.inside(j, Pi) + self.inside(i, (self.pen_pts[j] * sj) @ Rj.T + tj, pose)
+            tot += self.inside(j, Pi) + self.inside(i, self.col_world(j), pose)
         return tot
 
     @staticmethod
@@ -189,8 +215,8 @@ def main():
     sc = Scene(spec)
     rng = np.random.default_rng(args.seed)
     rep = {"fit_frames": fit_frames, "heldout_frames": held, "frames_with_masks": seen, "input_frame": a, "params": "translation xyz, log-scale, yaw (world z)",
-           "objective": "mean(1 - IoU) over fit frames + W_PEN * overlap (fractions of surface points inside other objects' voxel shells)",
-           "w_pen": W_PEN, "vox_div": VOX_DIV,
+           "objective": "mean(1 - IoU) over fit frames + W_PEN * overlap (fractions of collider-surface points inside other objects' colliders)",
+           "w_pen": W_PEN, "pen_tol_m": PEN_TOL,
            "cem": {"samples": SAMPLES, "iters": ITERS, "elite": ELITE, "rounds": ROUNDS,
                    "sigma_t_m": SIG_T, "sigma_logscale": SIG_LOGS, "sigma_yaw_deg": float(np.degrees(SIG_YAW))},
            "objects": {}}
@@ -205,7 +231,7 @@ def main():
     for i, o in enumerate(spec["objects"]):
         fr = [b for b in fit_frames if (b, i) in targets]
         sil, pen = score(i, parts=True)
-        rep["objects"][f"o{i}"] = {"label": o["label"], "iter": o["iter"], "frames": fr,
+        rep["objects"][f"o{i}"] = {"label": o["label"], "iter": o["iter"], "frames": fr, "collider": sc.col[i][3],
                                    "score_before": round(1 - sil, 4), "overlap_before": round(pen, 4)}
     for rnd in range(ROUNDS):
         for i, o in enumerate(spec["objects"]):
