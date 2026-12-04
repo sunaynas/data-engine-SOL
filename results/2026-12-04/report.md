@@ -25,6 +25,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | **6f** | **Two published settle methods, added Thu** | **done** | Reimplemented a REST3D-style sampled 6-DoF pose search (MuJoCo in the loop) and Real2Sim stage 1 (SDF penalties on a support graph). Only the sampled search keeps the colander in the scene (moves 0.11 m vs 1.00 m); Real2Sim stage 1 leaves the 58 mm overlap. The input frame shows the wok and colander are **upside down**, the colander resting on the wok's dome: the wok's box collider was the problem. | §6f |
 | **6g** | **Convex-hull colliders + sampled search, added Thu** | **done; now the pipeline default** | Hulls cut the colander/wok overlap 58.3 → 1.8 mm. With 1 s rollouts the colander stays on the wok over 3 seeds (moves 3–6 cm); mean IoU after the settle **0.31–0.35** (§6d 0.290, last week 0.166). 3/6 still move > 2 cm. Pipeline end to end: 73 s on CPU. | §6g |
 | **6h** | **Invented objects; SimFoundry repeatability, added Thu** | **done** | The flat "cutting board" is not in the photo: FLUX painted it in when erasing the rack. With SimFoundry's 0.15 threshold **and** `include_invalid=false` (the shipped config ignores the threshold), the invented board and the drain strainer are gone. **Three runs of stages 6–12 on identical input differ widely** (mean IoU at start 0.23–0.42; wok IoU 0.04–0.62), so single-run IoU is uncertain by about ±0.2. The settle holds in all three. | §6h |
+| **6i** | **Seeded SimFoundry + best-of-3, added Thu night** | **done** | Two randomness sources were unseeded (stage 6 FLUX, stage 8 restarts); seeded them in SimFoundry (`f48fcab`): seed 0 run twice gives **identical** stage-6 images. Best-of-3 keeps the seed whose settled scene best matches SimFoundry's own masks (no reference masks used). It picked **seed 0**, which is also best on the reference IoU (after settle **0.344** vs 0.266 / 0.259); same order on the three unseeded runs. Picking costs 3 min CPU after ~3 × 20 min GPU. | §6i |
 | **7** | **Second clip, whole clip with no per-scene input, added Thu** | **done** | EPIC `clip_B_room`: frame chosen by SimFoundry's heuristic; 3 objects (plate, knife labelled "lid", hob); the 0.15 rule rejected a FLUX-invented green disc. Settle: 1/3 move > 2 cm (max 2.1 cm), deepest start overlap 1.3 mm. Only 3 of ~8 counter objects are built. No IoU (no reference masks). | §7 |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
@@ -293,7 +294,7 @@ The stand-in uses the same commands with `runs/r3-env/r1-simfoundry-mjcf`, `runs
 
 ## 6c. General pipeline: no per-scene inputs (added Tue, after §6b)
 
-**Why.** The goal is every EgoDex video, not this frame. An audit found per-scene choices in the chain:
+**Why.** The goal is a pipeline that works on any EPIC or EgoDex video, not just this frame. An audit found per-scene choices in the chain:
 
 | Where | Per-scene choice (until now) | Now |
 |---|---|---|
@@ -569,6 +570,58 @@ Figure `figures/g11_simfoundry_runs_compare.jpg` (rows: runs 1, 2, 3; start | af
 `runs/g10-epic1096-rerun-stage6to12`, `runs/g11-epic1096-v015b`. GPU for run 3: stage 6 488 s / 4,144 MiB; 7 334 s /
 18,245; 8 91 s / 5,817; 11 235 s / 2,949; 10, 12 < 5 s. No waits for other users.
 
+## 6i. Seeded reconstruction and best-of-3 selection (added Thu night)
+**Why.** §6h: three SimFoundry runs on identical input gave very different scenes (wok IoU 0.04–0.62). Published
+real-to-sim pipelines treat this as sampling: ACDC keeps the candidate that best matches the real image, SimuScene
+resamples and selects by silhouette agreement. Two steps here need a fixed seed first, so each candidate is reproducible.
+
+**1. Seeding.** Stage 7 (Hunyuan) already used the global `seed`. Two draws did not: stage 6's FLUX call (`seed=None`)
+and stage 8's restarts (`np.random`, unseeded). SimFoundry local commit `f48fcab` passes `cfg.seed` to both.
+Check: stages 6–12 run with `seed=0` twice on a copy of the §6h stage-5 output (`c1096_seed0`, `c1096_seed0rep`):
+**stage-6 images byte-identical** (md5 of all `s6_upsample/upsampled/*.png`). Only stage 6 was repeated; stages 7–8 of the
+repeat were not run.
+
+**2. Selection** (`probes/g_select.py`, `probes/g_best_of.sh`). Each seed's scene goes through the unchanged general
+pipeline (hulls + 1 s search). The settled scene (last frame of the settle) is rendered as a z-buffered label image
+from the frame camera. Score = mean over objects of IoU(object's visible pixels, SimFoundry's own stage-5 removal mask).
+The evaluation reference masks are not read. Scoring the settled scene, not the reconstructed one, penalises a scene
+whose overlaps make physics throw an object; scoring objects one at a time did not discriminate (the wok matched its
+mask at 0.80–0.89 in all three unseeded runs, even where it later ended up hidden).
+
+**Results**, EPIC 1096, §6h stage-5 output, seeds 0/1/2, 5 objects each (none removed by the 3 cm rule):
+
+| | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|
+| selection score (own masks, settled) | **0.383 (chosen)** | 0.324 | 0.286 |
+| reference IoU, mean of 4 refs, start / after settle | 0.296 / **0.344** | 0.486 / 0.266 | 0.406 / 0.259 |
+| colander / wok / rack / rice cooker IoU after settle | 0.432 / 0.000 / 0.231 / 0.713 | 0.000 / 0.189 / 0.143 / 0.732 | 0.608 / 0.258 / 0.168 / 0.000 |
+| moved > 2 cm during the 2 s settle | 1 of 5 | 3 of 5 | 3 of 5 |
+| largest move | wok 7.6 cm, 34° | colander **0.59 m**, still moving at 2.3 m/s | rice cooker **0.87 m**, 86° (falls off the counter) |
+| deepest object overlap at start (after search) | 11.5 mm | 25.0 mm | 20.6 mm |
+| flagged probable bad mesh (SimuScene rule) | 1 | 4 | 5 |
+| pose search wall time (CPU, 8 threads) | 35.6 s | 27.2 s | 32.4 s |
+
+Reference IoU is over the same 4 reference masks as §6g (colander, wok, rack, rice cooker); reported only to check
+the choice, it is not used by it.
+
+- **The selector picked the best seed by the reference IoU**, and its ranking (0 > 1 > 2) matches the reference ranking
+  after settle. On the three unseeded runs of §6h (scored the same way, `runs/g12-select-unseeded-settled`) it picked
+  run 1 (0.409 > run 3 0.353 > run 2 0.280), also the reference order after settle (0.31–0.35 > 0.27–0.29 > 0.223).
+  So: 2 of 2 sets ranked in the same order as the reference. Two sets of three is a small check.
+- **What it does not fix:** the chosen scene still loses the wok (it starts on top of the colander, slides off behind
+  it: IoU 0.000 after settle). Seed 1 had the best reconstruction at start (0.486) but its rack is a solid block and
+  physics throws the colander, so it loses after settle. Picking the best of N only helps if one of the N is good.
+- **Reference IoU after settle across the 6 runs of this scene (§6g–6i):** 0.223–0.352. Seed 0 (0.344) is within that range,
+  not above it.
+
+**Cost.** GPU per seed (stages 6, 7, 8, 10, 11, 12; peak MiB): seed 0 489 s / 4,141; 340 s / 18,225; 89 s / 5,777; 4 s;
+270 s / 2,969; 18 s. Seed 1 489 / 4,144; 340 / 18,408; 93 / 5,622; 4; 247 / 2,929; 4. Seed 2 483 / 4,144; 344 / 18,068;
+94 / 5,679; 4; 269 / 2,951; 4. Repeat check: stage 6 492 s / 4,145. About 20 min GPU per seed, 68 min in total (4,077 s); no waits for other users
+(`gpu_wait.sh` before each stage). Selection: 3 min 8 s CPU for all three (pipeline + scoring). $0.
+
+Figure `figures/g13_best_of_3_seeds.jpg` (rows: seeds 0, 1, 2; start | after 2 s, input camera). Data `data/g13/`.
+Runs `runs/a-recon-seed-c1096_seed{0,0rep,1,2}`, `runs/g13-best-of-3`. Code: data-engine-SOL `d1fcbb0` (g_select.py, g_best_of.sh), SimFoundry local `f48fcab`.
+
 ## 7. Second clip: EPIC `clip_B_room`, whole clip with no per-scene input (added Thu)
 
 **What:** the first scene other than EPIC frame 1096. One script, `probes/g_clip.sh` (code at `96e5a59` + the `include_invalid` fix), with no per-clip settings:
@@ -609,7 +662,7 @@ Spoon, bottle, container and jar were detected but dropped by SimFoundry's stage
 Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Video `videos/b1_clipB_settle_input.mp4`. Data `data/b1/`. Runs `runs/b-clipB-general`.
 
 ## Not run
-- **More than two scenes.** §6c–6h are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
+- **More than two scenes.** §6c–6i are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
@@ -628,6 +681,8 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
   - §6d SimFoundry, FLUX + Qwen (successful attempt): stage 5 550 s / peak 20,779 MiB; stage 6 654 s / 4,141 MiB; stage 7 447 s / 19,265 MiB; stage 8 117 s / 5,737 MiB; stage 11 328 s / 2,967 MiB; stages 10, 12 < 5 s. About 35 min in total.
   - Three failed attempts before it (0 objects; two out-of-memory at 24,047 MiB): logs in `runs/a-recon-general/attempt*`.
   - §6h rerun (stages 6–12): see §6h.
+  - §6i seeded runs (3 seeds + a stage-6 repeat): 68 min in total, peak 18,408 MiB (stage 7); see §6i.
+  - §7 clip B: see §7.
 - **Settle search (§6f–6g), CPU:** 14.5 s (0.3 s rollouts) to 46.5 s (1 s rollouts) for 6 objects on 8 threads; full general pipeline 73 s.
 - **CPU:**
   - CoACD: 34–109 s per object (8 runs).
@@ -647,6 +702,7 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - `figures/g6_settle_methods_compare.jpg` (§6f): push vs sampled search vs Real2Sim stage 1.
 - `figures/g8_hulls_compare.jpg` (§6g): boxes vs hulls, push vs search.
 - `figures/g11_simfoundry_runs_compare.jpg` (§6h): three SimFoundry runs of stages 6–12 on identical input.
+- `figures/g13_best_of_3_seeds.jpg` (§6i): three seeded SimFoundry runs, start | after; seed 0 chosen.
 - `figures/b1_clipB_general.jpg` (§7): clip B, real frame | start | after | oblique.
 
 ## Open questions for Mellon
@@ -655,6 +711,6 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
 - **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?
 - **Nested / stacked objects (answered Thu, §6f–6g):** the colander–wok overlap was the wok's box collider around an upside-down (dome) wok, not a pose error. Convex hulls plus a sampled pose search with physics in the loop fix it on this frame.
-- **Repeatability (§6h):** SimFoundry's later stages give different meshes and poses on identical input. Should results be averaged over several reconstruction runs, or should we first make those stages seeded?
+- **Repeatability (§6h, §6i):** now seeded (stage-6 output identical on repeat), and best-of-3 picks the seed that matches the frame best. It costs 3× the GPU time (~1 h per frame). Is that acceptable per clip, or should N be 1 and the remaining variation accepted?
 - **Invented objects (§6h):** FLUX fills each erased region and can paint new objects (a flat board where the rack was), which are then segmented and reconstructed. SimFoundry's guard is a threshold on how much of the mask matches the original frame; shipped values 0.10–0.15. Is 0.15 acceptable, or should every object be detected on the original frame only?
 - **Which frame to reconstruct:** frame 1096 was chosen by hand. For EgoDex at scale we need a rule (e.g. the clip's first frame, or the frame with the least hand occlusion).
