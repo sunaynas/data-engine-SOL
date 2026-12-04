@@ -10,6 +10,8 @@
 #   5-12   SimFoundry: FLUX removal + completion, Qwen text calls, invented-object threshold 0.15 (§6h), SPEND_CAP=0
 #   pipe   g_pipeline.sh: env fit, snap, hull proxies, background, sampled-search settle (no IoU: no reference masks)
 # GPU steps take ~/vla-recon/.gpu_big.lock (a_recon_stages.sh) and are logged with peak memory in <run_dir>/stages.tsv.
+# Before every GPU step, gpu_wait.sh blocks while another user's process is on the GPU (waits in gpu_waits.log), so
+# someone arriving mid-run waits at most one stage. stages.tsv "time" includes any wait for our own GPU lock.
 set -euo pipefail
 SCENE=$1; VIDEO=$(realpath "$2"); RUN=$(realpath -m "$3")
 P=$(dirname "$(realpath "$0")")
@@ -21,11 +23,14 @@ export SCENE VIDEO SEGMENTER=sam3 SPEND_CAP=0 SIMFOUNDRY_VLM_BACKEND=qwen3vl SIM
 COMMON=(s3_ground.img_idx=auto s3_ground.frame_selection.mode=heuristic s5_scene.removal_model=flux
         s6_upsample.model=flux s5_scene.min_valid_pixel_prop=0.15)
 
-stages() {  # stages "<ids>" [extra overrides]; fail if any stage failed
+stages() {  # stages "<ids>" [extra overrides]: one stage at a time, each after gpu_wait.sh; stop on a failure
   local ids=$1; shift
-  bash "$P/a_recon_stages.sh" "$RUN" "$ids" "${COMMON[@]}" "$@"
-  local last; last=$(tail -1 "$RUN/stages.tsv")
-  [[ $last == *"rc=0"* ]] || { echo "stage failed: $last" >&2; exit 1; }
+  for s in $ids; do
+    "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
+    bash "$P/a_recon_stages.sh" "$RUN" "$s" "${COMMON[@]}" "$@"
+    local last; last=$(tail -1 "$RUN/stages.tsv")
+    [[ $last == *"stage=$s rc=0"* ]] || { echo "stage failed: $last" >&2; exit 1; }
+  done
 }
 
 stages "3 4"
@@ -35,9 +40,11 @@ FRAME=$(ls "$SF/Data/$SCENE/s1_video/frames_subsampled_15/"*.png | sort | sed -n
 echo "frame idx=$IDX $FRAME" | tee "$RUN/frame.txt"
 
 cd "$SF"
+"$P/gpu_wait.sh" "$RUN/gpu_waits.log"
 flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
 FC=$($SPY -c "import json;print(json.load(open('$RUN/object_list/object_list.json'))['hydra_override'])")
 echo "$FC" | tee -a "$RUN/frame.txt"
+"$P/gpu_wait.sh" "$RUN/gpu_waits.log"
 flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/r3_env_masks.py" --frame "$FRAME" --out "$RUN/env_masks" > "$RUN/env_masks.log" 2>&1
 cd - > /dev/null
 
