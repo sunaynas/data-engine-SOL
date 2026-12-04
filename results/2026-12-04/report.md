@@ -787,7 +787,7 @@ scores rise for every fitted object (e.g. seed 0 strainer 0.41 → 0.59).
 
 - **Placement improves:** on views the fit never saw, IoU rises in 3 of 3 seeds (+0.04 each) and the objects overlap
   each other far less (3 of 3). Seed 0, the one best-of-3 chose, improves end to end: reference IoU after the settle
-  0.344 → 0.404, the best of any run on this frame (§6g–6i range 0.223–0.352), and the wok is no longer lost.
+  0.344 → 0.404, above every general-pipeline run of §6g–6i (0.223–0.352; §6b, with per-scene inputs, had 0.436), and the wok is no longer lost.
 - **The settle can still undo it:** in seeds 1 and 2 physics still throws an object (seed 1 colander, seed 2 rice
   cooker, as in §6i); that is the mesh, not the placement, and after the settle those seeds are flat or worse.
 - **Frame 0 disagrees:** in held-out frame 0 both versions sit to the right of the masks (figure), so DA3's pose for
