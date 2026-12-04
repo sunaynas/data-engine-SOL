@@ -24,7 +24,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | **6e** | **Stack rule (lift past the 3 cm cap), added Thu** | **tried, rejected** | Clears every overlap (58 → 0 mm) but lifts objects out of their image position: IoU at start 0.445 → 0.262, and the colander still falls. Off in the pipeline. A 3 cm minimum-size rule was kept (drops the 2 cm drain strainer). | §6e |
 | **6f** | **Two published settle methods, added Thu** | **done** | Reimplemented a REST3D-style sampled 6-DoF pose search (MuJoCo in the loop) and Real2Sim stage 1 (SDF penalties on a support graph). Only the sampled search keeps the colander in the scene (moves 0.11 m vs 1.00 m); Real2Sim stage 1 leaves the 58 mm overlap. The input frame shows the wok and colander are **upside down**, the colander resting on the wok's dome: the wok's box collider was the problem. | §6f |
 | **6g** | **Convex-hull colliders + sampled search, added Thu** | **done; now the pipeline default** | Hulls cut the colander/wok overlap 58.3 → 1.8 mm. With 1 s rollouts the colander stays on the wok over 3 seeds (moves 3–6 cm); mean IoU after the settle **0.31–0.35** (§6d 0.290, last week 0.166). 3/6 still move > 2 cm. Pipeline end to end: 73 s on CPU. | §6g |
-| **6h** | **Invented board rejected, added Thu** | **running** | The flat "cutting board" is not in the photo: FLUX painted it in when it erased the dish rack, and SimFoundry's check for invented objects passed it (15% of its mask matches the frame, threshold 0.10). Rerun with SimFoundry's stricter shipped threshold 0.15 (rejects the board and the drain strainer). The real board, upright against the wall, is not reconstructed. | §6h |
+| **6h** | **Invented objects; SimFoundry repeatability, added Thu** | **done** | The flat "cutting board" is not in the photo: FLUX painted it in when erasing the rack. With SimFoundry's 0.15 threshold **and** `include_invalid=false` (the shipped config ignores the threshold), the invented board and the drain strainer are gone. **Three runs of stages 6–12 on identical input differ widely** (mean IoU at start 0.23–0.42; wok IoU 0.04–0.62), so single-run IoU is uncertain by about ±0.2. The settle holds in all three. | §6h |
 | **7** | **Second clip, whole clip with no per-scene input, added Thu** | **done** | EPIC `clip_B_room`: frame chosen by SimFoundry's heuristic; 3 objects (plate, knife labelled "lid", hob); the 0.15 rule rejected a FLUX-invented green disc. Settle: 1/3 move > 2 cm (max 2.1 cm), deepest start overlap 1.3 mm. Only 3 of ~8 counter objects are built. No IoU (no reference masks). | §7 |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
@@ -514,6 +514,61 @@ every variant tried on this frame, across 3 seeds.
 Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; search 1 s). Video
 `videos/g8_hull_search_1s_input.mp4`. Data `data/g8/`. Run `runs/g8-epic1096-hull`.
 
+## 6h. Invented objects, and how repeatable SimFoundry is (added Thu)
+
+**The flat cutting board doesn't exist.** When stage 5 erased the dish rack, FLUX filled the hole with a **new blue
+board lying flat on the counter**. Two steps later, "cutting board" (from Qwen's list) was segmented as that invented
+board, not the real one, which stands upright against the wall and is half hidden. Stages 6–8 then built and posed the
+invented board correctly as a flat board. The real board was never segmented; it survives only in the background mesh.
+
+**SimFoundry's guard against this** compares each object's mask with the original frame and keeps the object only
+if enough pixels match (`5_decompose_scene.py:1950–1959`). The share that matched:
+- colander, rice cooker, trash bag: 1.00
+- wok: 0.80
+- rack: 0.46
+- **invented board: 0.149**
+- **drain strainer: 0.125**
+
+Our config (`real2sim_cfg.yaml`) sets the threshold at 0.10, so both passed. SimFoundry's task configs use 0.12–0.15.
+**Second catch:** the same config sets `s6_upsample.include_invalid: true` (line 187), so stage 6 processes invalid
+objects anyway. The threshold does nothing unless that's off. The first rerun at 0.15 had it on and changed nothing.
+`g_clip.sh` now passes both `min_valid_pixel_prop=0.15` and `include_invalid=false`.
+
+**Rerun:** the stage-5 outputs were reused unchanged. The threshold doesn't change stage 5's control flow
+(`5_decompose_scene.py:1987`: the erased image carries forward either way), so only the validity flag differs, and
+re-applying the threshold to the stored proportions is exact. Stages 6–12 reran in a new scene directory
+(`clip_A_task_general_v015b`). **Result: 5 objects (colander, wok, rack, rice cooker, trash bag); the invented board and the
+drain strainer are gone.** $0, no ledger file.
+
+**But stages 6–12 are not repeatable.** Three runs of stages 6–12 on identical stage-5 output, each through the same
+general pipeline (hulls + 1 s search):
+
+| EPIC 1096, same stage-5 output | §6g: run 1 (Tue) | run 2 (Thu, flag only, nothing excluded) | **§6h: run 3 (Thu, 0.15 in effect)** |
+|---|---|---|---|
+| objects after the 3 cm rule | 6 (incl. invented board) | 6 (incl. invented board) | **5 (no invented objects)** |
+| colander–wok overlap at reconstructed pose | 1.8 mm | 96.9 mm | 95.6 mm |
+| deepest object overlap at start (after search) | 9.5–10.4 mm | 1.1 mm | 13.3–35.5 mm |
+| moved > 2 cm during the 2 s settle | 3–4 of 6 | 3 of 6 | 2 of 5 (all 3 seeds) |
+| wok IoU at start | 0.58–0.62 | 0.207 | **0.036–0.070** |
+| colander IoU after settle | 0.18–0.29 | 0.282 | **0.48–0.49** |
+| mean IoU, 5 refs, start / after settle | 0.41–0.42 / 0.31–0.35 | 0.234 / 0.223 | 0.25–0.30 / 0.27–0.29 |
+| seeds | 3 | 1 | 3 |
+
+The mean is over the same 5 references in every column; a missing object scores 0 (the real board is never built).
+
+- **What varies is the meshes and poses SimFoundry builds**, not the settle (figure): the rack's shape, the rice cooker
+  (a plain white bucket in run 2), the colander (white and merged with the spatula in run 3), and the wok's pose (inside
+  the rack under the colander in run 3, so wok IoU at start is about 0.05).
+- **Consequence:** a single SimFoundry run's IoU is uncertain by about ±0.2, as large as any change made this week. The
+  §6c–6g comparisons used one SimFoundry run, so their IoU differences are within this noise. The physics results (the
+  colander stays on; at most 2–4 objects move) held in all three runs.
+- Not checked: whether SimFoundry's stages 6–8 can be seeded.
+
+Figure `figures/g11_simfoundry_runs_compare.jpg` (rows: runs 1, 2, 3; start | after). Video
+`videos/g11_threshold015_input.mp4`. Data `data/g10/`, `data/g11/`. Runs `runs/a-recon-general-v015b`,
+`runs/g10-epic1096-rerun-stage6to12`, `runs/g11-epic1096-v015b`. GPU for run 3: stage 6 488 s / 4,144 MiB; 7 334 s /
+18,245; 8 91 s / 5,817; 11 235 s / 2,949; 10, 12 < 5 s. No waits for other users.
+
 ## 7. Second clip: EPIC `clip_B_room`, whole clip with no per-scene input (added Thu)
 
 **What:** the first scene other than EPIC frame 1096. One script, `probes/g_clip.sh` (code at `96e5a59` + the `include_invalid` fix), with no per-clip settings:
@@ -591,6 +646,8 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - `figures/g1_general_before_after_input.jpg` (§6c), `figures/g4_general_flux_qwen_before_after_input.jpg` (§6d).
 - `figures/g6_settle_methods_compare.jpg` (§6f): push vs sampled search vs Real2Sim stage 1.
 - `figures/g8_hulls_compare.jpg` (§6g): boxes vs hulls, push vs search.
+- `figures/g11_simfoundry_runs_compare.jpg` (§6h): three SimFoundry runs of stages 6–12 on identical input.
+- `figures/b1_clipB_general.jpg` (§7): clip B, real frame | start | after | oblique.
 
 ## Open questions for Mellon
 - **Simple collision shapes under reconstructed visuals (§6b, §6g):** the scene settles only when physics uses simplified shapes, now one convex hull per object (open tray for containers), under the unchanged reconstructed mesh. Is "visual = reconstruction, collision = convex hull" acceptable for the dataset?
@@ -598,5 +655,6 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
 - **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?
 - **Nested / stacked objects (answered Thu, §6f–6g):** the colander–wok overlap was the wok's box collider around an upside-down (dome) wok, not a pose error. Convex hulls plus a sampled pose search with physics in the loop fix it on this frame.
+- **Repeatability (§6h):** SimFoundry's later stages give different meshes and poses on identical input. Should results be averaged over several reconstruction runs, or should we first make those stages seeded?
 - **Invented objects (§6h):** FLUX fills each erased region and can paint new objects (a flat board where the rack was), which are then segmented and reconstructed. SimFoundry's guard is a threshold on how much of the mask matches the original frame; shipped values 0.10–0.15. Is 0.15 acceptable, or should every object be detected on the original frame only?
 - **Which frame to reconstruct:** frame 1096 was chosen by hand. For EgoDex at scale we need a rule (e.g. the clip's first frame, or the frame with the least hand occlusion).
