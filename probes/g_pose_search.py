@@ -27,7 +27,7 @@ from scipy.spatial.transform import Rotation as R
 
 SIGMA_T, SIGMA_R = 0.03, np.radians(15.0)
 K, T, ELITE = 256, 8, 0.05
-ROLLOUT_S = 0.3
+ROLLOUT_S = 0.3  # §6f; §6g also runs 1.0 s (REST3D: 60 steps, likely 1/60 s each in Isaac Gym; dt not stated)
 W_PEN = 2.0
 DEG_PER_CM = 10.0  # 10 degrees of rotation cost as much as 1 cm of translation
 PARK = np.array([50.0, 50.0, 5.0])
@@ -58,13 +58,13 @@ def angle_deg(qa, qb):
     return float(np.degrees((_wxyz_to_R(qa) * _wxyz_to_R(qb).inv()).magnitude()))
 
 
-def search(m, d, bid, jadr, order, nthread=8, seed=0, log=print):
+def search(m, d, bid, jadr, order, nthread=8, seed=0, log=print, rollout_s=ROLLOUT_S):
     """places objects in `order` (indices); d.qpos holds the reconstructed poses on entry and the chosen poses on exit.
     Returns per-object report dicts (keyed by index)."""
     rng = np.random.default_rng(seed)
     n = len(bid)
     q_rec = d.qpos.copy()
-    nstep = max(1, round(ROLLOUT_S / m.opt.timestep))
+    nstep = max(1, round(rollout_s / m.opt.timestep))
     spec = mujoco.mjtState.mjSTATE_FULLPHYSICS
     nstate = mujoco.mj_stateSize(m, spec)
     datas = [mujoco.MjData(m) for _ in range(nthread)]

@@ -8,11 +8,11 @@
 #   2 env       r3_env_fit.py      counter / shelf / wall / floor box colliders from the frame depth; horizontal supports
 #                                  from all depth not under an object or the person (no counter prompt)
 #   3 snap      f1_snap.py         each object re-fitted to the same frame depth inside its stage-5 mask
-#   4 proxies   f5_proxies.py      objects under 3 cm discarded (listed); box / open-tray colliders under the visual
-#                                  mesh; containers by geometry; levelling
+#   4 proxies   f5_proxies.py      objects under 3 cm discarded (listed); convex hull of the visual mesh, or an open
+#                                  tray for containers (by geometry); levelling
 #   5 bg        g_background.py    visual-only background mesh from the frame depth (holes: support planes)
-#   6 settle    f1_settle.py       push-out (largest footprint first, cap 3 cm; --lift tried Dec 3 and not used, see
-#                                  report §6e), drop onto what is below, 2 s settle;
+#   6 settle    f1_settle.py       sampled 6-DoF pose search, lowest object first, each candidate simulated 1 s in
+#                                  MuJoCo (g_pose_search.py, REST3D-style; report §6f-g), then the 2 s settle;
 #                                  rendered on the CPU (Mesa llvmpipe), so the shared GPU is not used
 set -euo pipefail
 SD=$(realpath "$1"); MASKS=$(realpath "$2"); OUT=$3
@@ -25,9 +25,9 @@ git -C "$P" status --porcelain -- . >> "$OUT/git_sha.txt"
 nice $PY "$P/r1_build_mjcf.py" --scene-dir "$SD" --out "$OUT/1_build" > "$OUT/1_build.log"
 nice $PY "$P/r3_env_fit.py" --base-run "$OUT/1_build" --masks "$MASKS" --support-from-depth --out "$OUT/2_env" > "$OUT/2_env.log"
 nice $PY "$P/f1_snap.py" --env-spec "$OUT/2_env/scene_spec.json" --out "$OUT/3_snap" > "$OUT/3_snap.log"
-nice $PY "$P/f5_proxies.py" --spec "$OUT/3_snap/scene_spec.json" --out "$OUT/4_proxies" > "$OUT/4_proxies.log"
+nice $PY "$P/f5_proxies.py" --spec "$OUT/3_snap/scene_spec.json" --proxy hull --out "$OUT/4_proxies" > "$OUT/4_proxies.log"
 nice $PY "$P/g_background.py" --spec "$OUT/4_proxies/scene_spec.json" --env-fit "$OUT/2_env/env_fit.json" --masks "$MASKS" --out "$OUT/5_bg" > "$OUT/5_bg.log"
 EVAL=(--bodies '{}'); [[ -n "$BODIES" ]] && EVAL=(--bodies "$BODIES" --ref "$REF")
-__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO_EGL_DEVICE_ID=1 nice $PY "$P/f1_settle.py" --spec "$OUT/5_bg/scene_spec.json" --variants push --order area --max-push 0.03 --drop \
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO_EGL_DEVICE_ID=1 nice $PY "$P/f1_settle.py" --spec "$OUT/5_bg/scene_spec.json" --variants search --search-rollout-s 1.0 \
   "${EVAL[@]}" --out "$OUT/6_settle" > "$OUT/6_settle.log"
-echo "done: $OUT/6_settle/push_area/settle.json"
+echo "done: $OUT/6_settle/search/settle.json"

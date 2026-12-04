@@ -16,6 +16,8 @@ Rules (fixed before any result was seen):
           pick-and-place pipeline would act on; set Dec 3 after seeing two tiny detections on EPIC 1096) are removed
           from the scene and listed in proxies.json "discarded" with their SimFoundry iter (never dropped silently).
           Remaining objects are renumbered o0.. in order.
+  --proxy hull  non-containers collide with the convex hull of the visual mesh instead of its OBB (Dec 3, §6g: a box
+          around a dome overlaps whatever rests on the dome).
 Writes <out>/scene_spec.json and <out>/proxies.json. trimesh only (MuJoCo runs in f1_settle.py, robosuite #798).
 """
 import argparse
@@ -56,6 +58,8 @@ def main():
     ap.add_argument("--level-max-deg", type=float, default=30.0)
     ap.add_argument("--no-level", action="store_true")
     ap.add_argument("--min-extent-m", type=float, default=0.03)
+    ap.add_argument("--proxy", choices=["box", "hull"], default="box",
+                    help="non-containers: OBB box, or the convex hull of the visual mesh (as REST3D/SimuScene collide)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -63,7 +67,7 @@ def main():
     rep = {"rules": {"wall_m": args.wall, "level_max_deg": None if args.no_level else args.level_max_deg,
                      "containers": args.containers or "geometric",
                      "cavity_min_m": args.cavity_min_m, "cavity_min_frac": args.cavity_min_frac,
-                     "min_extent_m": args.min_extent_m}, "objects": {}, "discarded": []}
+                     "min_extent_m": args.min_extent_m, "proxy": args.proxy}, "objects": {}, "discarded": []}
     kept = []
     z = np.array([0, 0, 1.0])
     for i, o in enumerate(spec["objects"]):
@@ -132,11 +136,16 @@ def main():
                     hw = half.copy()
                     hw[j] = t / 2
                     boxes.append({"pos": (c + sg * (half[j] - t / 2) * ax[:, j]).tolist(), "half": hw.tolist(), "quat": qb})
-        else:
+        hulls = []
+        if not container and args.proxy == "hull":
+            hp = (args.out / f"hull_{o.get('iter', i)}.obj").resolve()
+            mesh.convex_hull.export(hp)  # visual_scale already applied above
+            hulls = [{"file": str(hp), "scale": [1.0, 1.0, 1.0]}]
+        elif not container:
             boxes.append({"pos": c.tolist(), "half": (e / 2).tolist(), "quat": qb})
-        o["hulls"] = []
+        o["hulls"] = hulls
         o["collision_boxes"] = boxes
-        rep["objects"][f"o{len(kept)}"] = {"iter": o.get("iter"), "label": o["label"], "proxy": "open tray" if container else "box",
+        rep["objects"][f"o{len(kept)}"] = {"iter": o.get("iter"), "label": o["label"], "proxy": "open tray" if container else ("convex hull" if hulls else "box"),
                                    "obb_extents_m": np.round(np.sort(e)[::-1], 4).tolist(),
                                    "up_axis_tilt_deg": round(tilt, 1), "levelled": levelled, "n_boxes": len(boxes),
                                    "tray_floor_above_bottom_m": floor,

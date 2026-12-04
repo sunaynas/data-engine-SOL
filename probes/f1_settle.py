@@ -98,17 +98,15 @@ BAD_MESH_RHO = 0.15  # SimuScene's threshold
 
 
 def z_extent(m, d, body):
-    """world-z extent of a body's collision geoms (box geoms: exact corners; others: bounding sphere)."""
+    """world-z extent of a body's collision geoms, from each geom's bounding box (exact for boxes)."""
     lo, hi = np.inf, -np.inf
     for g in range(m.ngeom):
         if m.geom_bodyid[g] != body or (m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0):
             continue
-        Rg, pg = d.geom_xmat[g].reshape(3, 3), d.geom_xpos[g]
-        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
-            hz = np.abs(Rg[2]) @ m.geom_size[g]
-        else:
-            hz = m.geom_rbound[g]
-        lo, hi = min(lo, pg[2] - hz), max(hi, pg[2] + hz)
+        Rg = d.geom_xmat[g].reshape(3, 3)
+        pc = d.geom_xpos[g] + Rg @ m.geom_aabb[g, :3]  # geom-frame bounding box (exact for boxes)
+        hz = np.abs(Rg[2]) @ m.geom_aabb[g, 3:]
+        lo, hi = min(lo, pc[2] - hz), max(hi, pc[2] + hz)
     return float(hi - lo)
 
 
@@ -129,7 +127,7 @@ def drop_to_contact(m, d, jadr_i, body, others):
 
 
 def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest", max_push=None, drop=False,
-        lift=False):
+        lift=False, search_rollout_s=0.3, search_seed=0):
     out.mkdir(parents=True, exist_ok=True)
     xml = build_xml(spec, W, H)
     # arena size only (thousands of box colliders overflow the default); no effect on the physics
@@ -205,7 +203,7 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
     if variant == "search":  # sampled 6-DoF pose search, MuJoCo in the loop (probes/g_pose_search.py, report §6f)
         from g_pose_search import search
         t_s = time.perf_counter()
-        rep = search(m, d, bid, jadr, sorted(range(n), key=lambda i: low0[i]))
+        rep = search(m, d, bid, jadr, sorted(range(n), key=lambda i: low0[i]), rollout_s=search_rollout_s, seed=search_seed)
         push = {spec["objects"][i]["iter"]: {**v, "resolved": True} for i, v in rep.items()}
         search_wall_s = round(time.perf_counter() - t_s, 1)
     elif variant == "sdf":  # Real2Sim stage 1: support graph + SDF penetration/contact + anchor (probes/g_sdf_opt.py)
@@ -267,7 +265,8 @@ def run(spec, variant, out, W, H, bodies_iou, ref, record=True, order_by="lowest
            "n_push_over_cap": sum(1 for v in push.values() if "flag" in v), "lift": lift,
            "n_lifted": sum(1 for v in push.values() if "lift_m" in v),
            "n_unresolved": sum(1 for v in push.values() if not v.get("resolved", True)),
-           "search_wall_s": search_wall_s, "n_probable_bad_mesh": int(sum(r["probable_bad_mesh"] for r in rows)),
+           "search_wall_s": search_wall_s, "search_rollout_s": search_rollout_s if variant == "search" else None,
+           "search_seed": search_seed if variant == "search" else None, "n_probable_bad_mesh": int(sum(r["probable_bad_mesh"] for r in rows)),
            "n_unsupported_gt_1cm": sum(1 for v in push.values() if v.get("unsupported_gt_1cm")), "phys": PHYS, "settle_s": SETTLE_S, "moved_threshold_m": MOVED_M, "objects": rows,
            "n_objects": n, "n_moved_gt_2cm_from_start": sum(r["moved_gt_2cm_from_start"] for r in rows),
            "n_moved_gt_2cm_from_spec": sum(r["moved_gt_2cm_from_spec"] for r in rows),
@@ -299,6 +298,8 @@ def main():
     ap.add_argument("--max-push", type=float, help="m; objects needing more stay at the spec pose, flagged")
     ap.add_argument("--drop", action="store_true", help="after push: lower each object onto what is below it")
     ap.add_argument("--lift", action="store_true", help="when no push within --max-push clears: lift straight up (stack)")
+    ap.add_argument("--search-rollout-s", type=float, default=0.3, help="search variant: rollout length per candidate")
+    ap.add_argument("--search-seed", type=int, default=0)
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     spec = json.loads(args.spec.read_text())
@@ -307,7 +308,7 @@ def main():
     for v in args.variants:
         res = run(spec, v, args.out / (v if args.order == "lowest" or v != "push" else "push_area"), W, H,
                   json.loads(args.bodies), ref, order_by=args.order, max_push=args.max_push, drop=args.drop,
-                  lift=args.lift)
+                  lift=args.lift, search_rollout_s=args.search_rollout_s, search_seed=args.search_seed)
         print(v, json.dumps({k: res[k] for k in res if k not in ("objects", "iou_start", "iou_after_settle", "phys")}))
         for r in res["objects"]:
             print(" ", r["label"], r["max_pen_at_spec_pose_mm"], r["max_pen_at_start_mm"], r["push"] and r["push"]["norm_m"],

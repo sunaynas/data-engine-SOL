@@ -472,6 +472,43 @@ Figure `figures/g6_settle_methods_compare.jpg` (rows: §6d, A, B; start | after)
 `videos/g7_real2sim_stage1_input.mp4`. Data `data/g6/`, `data/g7/`. Runs `runs/g6-epic1096-search`, `runs/g7-epic1096-sdf`.
 The pipeline (`g_pipeline.sh`) still uses the §6d push; nothing above has been adopted yet.
 
+## 6g. Convex-hull colliders + sampled search: colander stays on the wok (added Thu)
+
+**Why:** the input frame shows the wok and colander are both upside down, drying, with the colander resting tilted on
+the wok's dome (§6f). The wok's collider was one flat-topped box around a dome, and its corners overlapped the colander's
+rim. REST3D and SimuScene collide with convex hulls. New option `f5_proxies.py --proxy hull`: every object that isn't a
+container collides with the convex hull of its visual mesh (containers keep the open tray). Code at the commit below.
+Same scene as §6e/§6f (3 cm rule on).
+
+**Result:** with hulls, the colander/wok overlap at the reconstructed pose drops from **58.3 mm to 1.8 mm**. Hulls expose
+two other overlaps: wok into rack 26.5 mm, and board into rack 57.0 mm (the board the reconstruction laid flat).
+
+The search was also run with 1 s rollouts per candidate. At 0.3 s the colander passed the search but slid off the dome
+during the 2 s settle. REST3D uses 60 steps; with Isaac Gym's default 1/60 s step that would be 1 s (their step size
+isn't stated).
+
+| | last week | §6d push, boxes | push, hulls | search, hulls, 0.3 s | **search, hulls, 1 s (seeds 0 / 1 / 2)** |
+|---|---|---|---|---|---|
+| deepest object overlap at start | not measured | 58.3 mm | 38.1 mm | 10.0 mm | 9.9 / 10.4 / 9.5 mm (board in rack) |
+| moved > 2 cm during the 2 s settle | 4/4 | 5/7 | 5/6 | 2/6 | 3/6 / 3/6 / 4/6 |
+| colander moved during settle | not measured | 1.13 m | 0.16 m | 1.05 m | **5.6 / 3.5 / 3.1 cm** |
+| wok moved during settle | n/a (missing) | 5.7 cm | 4.5 cm | 1.8 cm | 4.8 / 4.2 / 4.8 cm |
+| mean IoU, 5 refs, start / after settle | 0.502 / 0.166 | 0.445 / 0.290 | 0.442 / 0.288 | 0.424 / 0.303 | 0.416 / **0.352**; 0.411 / 0.341; 0.421 / 0.309 |
+| colander IoU after settle | not measured | 0.0 | 0.083 | 0.0 | 0.291 / 0.281 / 0.179 |
+| search wall time (CPU, 8 threads) | n/a | n/a | n/a | 15.7 s | 46.5 / 44.5 / 44.3 s |
+
+**Adopted:** `g_pipeline.sh` now uses `--proxy hull` and `--variants search --search-rollout-s 1.0`. It's the best of
+every variant tried on this frame, across 3 seeds.
+
+**Still open:**
+- The cutting board is reconstructed lying flat; it stands upright in the frame. IoU 0 in every run.
+- 3 of 6 objects still move more than 2 cm: wok about 4.5 cm, rack about 3 cm, colander 3–6 cm.
+- SimuScene's bad-mesh flag fires on 3/6, including the board (correctly) and the trash bag.
+- One frame only.
+
+Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; search 1 s). Video
+`videos/g8_hull_search_1s_input.mp4`. Data `data/g8/`. Run `runs/g8-epic1096-hull`.
+
 ## Not run
 - **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.
