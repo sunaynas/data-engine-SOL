@@ -15,7 +15,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | 1+2 | Combined | **done** | SAM 3 scene: max object–object overlap 24.6 → 13.9 mm; still 4/4 move. | §2 |
 | 3 | Size prior instead of stereo | **done, fails** | PennPAL plate: s = 0.99 against stereo 0.86, position error 10.1 → 9.5 cm, gripper still 19.8 cm from the tape. RAIL (toy objects): s = 1.14 / 2.69 where the calibration says 0.69. EPIC: s = 1.20 / 1.22 where the snap says 1.43 / 0.90. | §3 |
 | 4 | Sim gripper drops the object | **done, not fixed** | Default gripper: per-finger contact force peaks at **1,427 N**, 6× the 2F-85 maximum of 235 N; the tape is squeezed out at 4.1 m/s. 10 variants (force limit, friction, condim, noslip): **0 plain successes**. The in-spec grips (153–158 N max) don't lift the tape, and 4/10 runs eject the tape or go unstable. | §4 |
-| **4b** | **Gripper, second try (added Thu night)** | **first plain success, with a calibrated scene** | Replaced robosuite's 2F-85 linkage with a plain parallel jaw (coupled pads, constant squeeze 20–100 N per pad, ~80 mm/s closing) and found a replay bug: the arm sags under gravity inside each physics step and is reset after it, which ratchets a held object out of the grip (bench: 2.7 cm/s slip; fixed with arm gravity compensation). With both, and the scene scaled so the tape is where the demo grasped it (s = 0.90, uses the demo), the tape is picked up, carried and dropped in the plate with no assist: **3 of 7** squeeze settings succeed (20, 30, 40 of 20–100 N per pad), peak 141 N per pad (2F-85 spec ≤ 235 N). **Uncalibrated scene: 0 of 5** (fingers reach only the top 1.2 cm of the tape). The 2F-85 in the calibrated scene still blows up (649 N, thrown). | §4b |
+| **4b** | **Gripper, second try (added Thu night)** | **first plain success, with a calibrated scene** | Replaced robosuite's 2F-85 linkage with a plain parallel jaw (coupled pads, constant squeeze 20–100 N per pad, ~80 mm/s closing) and found a replay bug: the arm sags under gravity inside each physics step and is reset after it, which ratchets a held object out of the grip (bench: 2.7 cm/s slip; fixed with arm gravity compensation). With both, and the scene scaled so the tape is where the demo grasped it (s = 0.90, uses the demo), the tape is picked up, carried and dropped in the plate with no assist: **3 of 7** squeeze settings succeed (20, 30, 40 of 20–100 N per pad), peak 141 N per pad (2F-85 spec ≤ 235 N). **Uncalibrated scene: 0 of 5** (fingers reach only the top 1.2 cm of the tape). The 2F-85 in the calibrated scene still blows up (649 N, thrown). **RAIL (carrot → pot): 0 of 10**: the pads never reach the carrot (≈3.5 cm sideways error the calibration can't fix). | §4b |
 | 5 | Background mesh | **done (visual only)** | Textured mesh from the frame's per-pixel depth; hidden regions filled from the counter/wall planes and SimFoundry's object-removed image. Lines up with the frame from the input camera. Not yet removed: the person's arm (no hand mask), and black seams at depth jumps. | §6c |
 | 6 | FLUX for image editing | **done (gate accepted by you Tue)** | FLUX.1-Kontext-dev runs locally for SimFoundry's object removal and completion: 2.4 GB peak GPU with per-layer offload, ~78 s per call. | §6d |
 | 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
@@ -296,8 +296,29 @@ squeeze maxima of the jaw are within the 2F-85 spec (≤ 235 N).
   the depth/scale error of §3, not a gripper problem; the success above needs the demo to fix the scale.
 - **Window, not a point:** 20–40 N per pad succeed, 50–100 N fail (the grasp is one pad inside the roll's hole, one
   outside; above 40 N the roll stays hooked on the inner pad at release, or is dropped as the lift starts).
-- **One episode, one object.** RAIL and other episodes not run. The jaw's pads are drawn without a hand body (they
-  look detached in the video); physics is unaffected.
+- The jaw's pads are drawn without a hand body (they look detached in the video); physics is unaffected.
+
+**RAIL (second episode, carrot `o0` into pot `o1`, same code), run after PennPAL: 0 of 10.**
+
+| Variant | s | gripper → carrot at grasp | carrot lift | both pads on the carrot |
+|---|---|---|---|---|
+| 2F-85, with / without gravcomp | 1 | 23.6 cm | 0 | never |
+| jaw 40 N + gravcomp | 1 | 23.6 cm | 0 | never |
+| 2F-85 + gravcomp | 0.69 | 3.1 cm | 0.03 cm | never |
+| jaw 20 / 30 / 40 / 60 / 100 N + gravcomp | 0.69 | 3.1 cm | 0 | never |
+| jaw 40 N, no gravcomp | 0.69 | 3.1 cm | 0 | never |
+
+- **Why:** in the real video the fingers straddle the carrot; in the sim, at the grasp step, one pad is directly above
+  the carrot (pad bottom 2.1 cm, carrot top 2.1 cm) and the other is beside it. The carrot is about 3.5 cm off along
+  the closing direction and the pads stay above it. The grasp calibration only corrects distance along the camera ray,
+  so it cannot fix a sideways error. RAIL's objects are toys (carrot 9.2 × 3.7 × 2.5 cm in the calibrated scene), so a
+  few cm of reconstruction error is larger than the object.
+- **So RAIL does not test the gripper:** the pads never reach the carrot. Like PennPAL at s = 1, it fails on where the
+  object is, not on how it is held.
+
+**Summary of §4b:** 3 successes, all on PennPAL with the demo-calibrated scale; 0 on PennPAL as reconstructed; 0 on
+RAIL. The gripper and the replay bug are fixed; object placement (depth and sideways position) is now the blocker.
+Figure `figures/f4b_RAIL_grasp_step64.png` (real | sim at the grasp step). Data `data/f4b-RAIL/`, runs `runs/f4b-RAIL/`.
 
 Figure `figures/f4b_parallel_jaw_success.jpg` (steps 57, 70, 95, 122; real | sim, jaw 40 N). Video
 `videos/f4b_PJ40_scalegrasp_gravcomp.mp4`. Data `data/f4b/*.json`, runs `runs/f4b/`. CPU only, ~10 s per replay.
@@ -726,7 +747,7 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
-- **Fix 4 assisted replays per variant, and RAIL:** see §4. §4b ran on PennPAL only; the parallel jaw is not yet tried on RAIL or other episodes.
+- **Fix 4 assisted replays per variant, and RAIL:** see §4. §4b ran on PennPAL and RAIL; no other DROID episodes.
 - **Task 2 RoboCasa swap + scripted grasp:** the condition (board ≤ 2 cm) was not met in any variant. Best: 6.2 cm, upright.
 - **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
 
@@ -763,6 +784,7 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - `figures/g8_hulls_compare.jpg` (§6g): boxes vs hulls, push vs search.
 - `figures/g11_simfoundry_runs_compare.jpg` (§6h): three SimFoundry runs of stages 6–12 on identical input.
 - `figures/f4b_parallel_jaw_success.jpg` (§4b): tape picked and placed with the parallel jaw, real | sim.
+- `figures/f4b_RAIL_grasp_step64.png` (§4b): RAIL at the grasp step; one pad lands on top of the carrot.
 - `figures/g13_best_of_3_seeds.jpg` (§6i): three seeded SimFoundry runs, start | after; seed 0 chosen.
 - `figures/b1_clipB_general.jpg` (§7): clip B, real frame | start | after | oblique.
 
