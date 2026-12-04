@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Whole clip -> settled MuJoCo scene, same steps and constants for every clip, $0 (local models only).
+# Needs SimFoundry stages 1-2 already run for <scene> (frames + depth).
+#
+# Usage: g_clip.sh <simfoundry_scene_name> <video.mp4> <run_dir>
+#   3-4    SimFoundry: frame chosen by SimFoundry's own heuristic (img_idx=auto, mode=heuristic: no VLM call),
+#          support plane, world frame
+#   list   g_object_list.py: object names from one fixed Qwen3-VL prompt on that frame
+#   masks  r3_env_masks.py: SAM 3 counter / wall / hand masks on that frame (fixed prompts)
+#   5-12   SimFoundry: FLUX removal + completion, Qwen text calls, invented-object threshold 0.15 (§6h), SPEND_CAP=0
+#   pipe   g_pipeline.sh: env fit, snap, hull proxies, background, sampled-search settle (no IoU: no reference masks)
+# GPU steps take ~/vla-recon/.gpu_big.lock (a_recon_stages.sh) and are logged with peak memory in <run_dir>/stages.tsv.
+set -euo pipefail
+SCENE=$1; VIDEO=$(realpath "$2"); RUN=$(realpath -m "$3")
+P=$(dirname "$(realpath "$0")")
+SF=~/vla-recon/repos/SimFoundry
+SPY=~/miniforge3/envs/simfoundry/bin/python
+mkdir -p "$RUN"
+export SCENE VIDEO SEGMENTER=sam3 SPEND_CAP=0 SIMFOUNDRY_VLM_BACKEND=qwen3vl SIMFOUNDRY_QWEN_MAX_GPU_GIB=2 \
+  SIMFOUNDRY_FLUX_OFFLOAD=group SIMFOUNDRY_FLUX_OFFLOAD_TYPE=leaf_level
+COMMON=(s3_ground.img_idx=auto s3_ground.frame_selection.mode=heuristic s5_scene.removal_model=flux
+        s6_upsample.model=flux s5_scene.min_valid_pixel_prop=0.15)
+
+stages() {  # stages "<ids>" [extra overrides]; fail if any stage failed
+  local ids=$1; shift
+  bash "$P/a_recon_stages.sh" "$RUN" "$ids" "${COMMON[@]}" "$@"
+  local last; last=$(tail -1 "$RUN/stages.tsv")
+  [[ $last == *"rc=0"* ]] || { echo "stage failed: $last" >&2; exit 1; }
+}
+
+stages "3 4"
+SEL="$SF/Data/$SCENE/s3_ground/frame_selection.json"
+IDX=$($SPY -c "import json;print(json.load(open('$SEL'))['selected_idx'])")
+FRAME=$(ls "$SF/Data/$SCENE/s1_video/frames_subsampled_15/"*.png | sort | sed -n "$((IDX + 1))p")
+echo "frame idx=$IDX $FRAME" | tee "$RUN/frame.txt"
+
+cd "$SF"
+flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
+FC=$($SPY -c "import json;print(json.load(open('$RUN/object_list/object_list.json'))['hydra_override'])")
+echo "$FC" | tee -a "$RUN/frame.txt"
+flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/r3_env_masks.py" --frame "$FRAME" --out "$RUN/env_masks" > "$RUN/env_masks.log" 2>&1
+cd - > /dev/null
+
+XFORMERS_IGNORE_FLASH_VERSION_CHECK=1 stages "5 6" "$FC"
+stages "7 8 10 11 12" "$FC"
+bash "$P/g_pipeline.sh" "$SF/Data/$SCENE" "$RUN/env_masks/env_masks.npz" "$RUN/pipeline"
