@@ -28,6 +28,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | **6h** | **Invented objects; SimFoundry repeatability, added Thu** | **done** | The flat "cutting board" is not in the photo: FLUX painted it in when erasing the rack. With SimFoundry's 0.15 threshold **and** `include_invalid=false` (the shipped config ignores the threshold), the invented board and the drain strainer are gone. **Three runs of stages 6–12 on identical input differ widely** (mean IoU at start 0.23–0.42; wok IoU 0.04–0.62), so single-run IoU is uncertain by about ±0.2. The settle holds in all three. | §6h |
 | **6i** | **Seeded SimFoundry + best-of-3, added Thu night** | **done** | Two randomness sources were unseeded (stage 6 FLUX, stage 8 restarts); seeded them in SimFoundry (`f48fcab`): seed 0 run twice gives **identical** stage-6 images. Best-of-3 keeps the seed whose settled scene best matches SimFoundry's own masks (no reference masks used). It picked **seed 0**, which is also best on the reference IoU (after settle **0.344** vs 0.266 / 0.259); same order on the three unseeded runs. Picking costs 3 min CPU after ~3 × 20 min GPU. | §6i |
 | **7** | **Second clip, whole clip with no per-scene input, added Thu** | **done** | EPIC `clip_B_room`: frame chosen by SimFoundry's heuristic; 3 objects (plate, knife labelled "lid", hob); the 0.15 rule rejected a FLUX-invented green disc. Settle: 1/3 move > 2 cm (max 2.1 cm), deepest start overlap 1.3 mm. Only 3 of ~8 counter objects are built. No IoU (no reference masks). | §7 |
+| **8** | **Whole video: place objects using several frames (added Fri early)** | **done on EPIC 1096, 3 seeds** | SimFoundry's stage 2 (Depth Anything 3) already estimates camera poses for 15 frames; only one was used. SAM 3 masks in the other frames + a 5-number fit per object (position, size, heading). On frames held out of the fit, IoU rises in **3 of 3 seeds** (0.474→0.518, 0.464→0.505, 0.502→0.538) and the deepest object overlap drops in 3 of 3 (11.5→1.2, 25.0→1.6, 20.6→8.8 mm). After the physics settle it helps seed 0 (reference IoU 0.344→**0.404**, wok no longer lost) but not seeds 1–2 (0.266→0.279, 0.259→0.232): bad meshes still get thrown. CPU 30 s per seed + 12 s GPU. | §8 |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -742,8 +743,71 @@ Spoon, bottle, container and jar were detected but dropped by SimFoundry's stage
 
 Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Video `videos/b1_clipB_settle_input.mp4`. Data `data/b1/`. Runs `runs/b-clipB-general`.
 
+## 8. Whole video: place objects using several frames (added Fri early)
+**Why.** §4b and the reconstruction review: object placement (depth, size, sideways position) is off by centimetres,
+and one frame cannot tell "small and near" from "large and far". The clip has other frames that see the same objects
+from elsewhere.
+
+**What was already there.** SimFoundry's stage 2 runs Depth Anything 3 on the 15 subsampled frames and saves depth
+**and camera poses** for all of them (`s2_da/da/exports/npz/results.npz`); only the input frame was used.
+- Pose convention checked, not assumed: warping frame 2 into frame 0 with "world-to-camera" gives a median depth
+  disagreement of 3.1% (colour difference 39 vs 49 unwarped); the inverse convention gives 55%.
+- Our scene's world is DA3's input camera moved by SimFoundry's `cam2world` with no rescaling (s4 point-cloud median
+  depth 0.788 = DA3 frame-2 median depth 0.788), so every frame's camera can be placed in the scene.
+- Coverage: the clip pans away. Frames 0–5 see 35–97% of the input frame's area (up to 0.5 units away, up to 47°
+  turned); frames 6–14 see none of it.
+
+**Method** (no per-scene settings):
+1. `w1_track_masks.py` (GPU, 12 s): SAM 3 on frames 0, 1, 3–6 with each object's label as the text prompt. The input
+   mask warped by DA3 depth only picks which returned instance is ours (IoU ≥ 0.2); the mask itself comes from the
+   image. Found: rice cooker 5 frames, strainer 4, pan 3, dish rack 1, trash bag 0 (misses recorded). Checked by eye.
+2. `w2_multiview_fit.py` (CPU, ~30 s): per object, starting from the snapped pose, a cross-entropy search over 5
+   numbers (translation, uniform size, yaw) maximising mean IoU of the object's **visible** pixels (all objects
+   z-buffered) against its masks in the input frame and **frames 1 and 4 only**. Objects with masks in fewer than 2
+   fit frames keep their pose (rack, trash bag).
+3. Then the unchanged pipeline steps 4–6 (hull proxies, background, sampled-search settle).
+4. `w3_eval_views.py`: IoU against the SAM 3 masks in **frames 0, 3, 5, held out of the fit** (exact z-buffered
+   rendering; 8 object-frame pairs have a mask).
+
+**Results**, EPIC 1096, the three seeded reconstructions of §6i (same masks; stage 5 is shared):
+
+| | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|
+| held-out IoU (frames 0, 3, 5), snap → fit, before settle | 0.474 → **0.518** | 0.464 → **0.505** | 0.502 → **0.538** |
+| held-out IoU after settle, snap → fit | 0.317 → **0.372** | 0.298 → 0.287 | 0.199 → 0.122 |
+| reference IoU, input frame, 4 refs, start | 0.296 → **0.434** | 0.485 → 0.441 | 0.406 → **0.503** |
+| reference IoU, input frame, after settle | 0.344 → **0.404** | 0.266 → 0.279 | 0.259 → 0.232 |
+| deepest object overlap at start (after search) | 11.5 → **1.2 mm** | 25.0 → **1.6 mm** | 20.6 → **8.8 mm** |
+| moved > 2 cm during the settle | 1 → 1 of 5 | 3 → 3 of 5 | 3 → 3 of 5 |
+| wok IoU after settle | 0.000 → **0.222** | 0.189 → 0.076 | 0.258 → 0.448 |
+
+What the fit changed (consistent across seeds): the strainer shrinks (×0.72 / 0.96 / 0.84) and moves 3.0–3.9 cm; the
+pan moves 2.1–2.9 cm; the rice cooker grows (×1.09 / 1.09 / 1.16) and moves 1.0–1.5 cm. In the fit's own frames the
+scores rise for every fitted object (e.g. seed 0 strainer 0.41 → 0.59).
+
+- **Placement improves:** on views the fit never saw, IoU rises in 3 of 3 seeds (+0.04 each) and the objects overlap
+  each other far less (3 of 3). Seed 0, the one best-of-3 chose, improves end to end: reference IoU after the settle
+  0.344 → 0.404, the best of any run on this frame (§6g–6i range 0.223–0.352), and the wok is no longer lost.
+- **The settle can still undo it:** in seeds 1 and 2 physics still throws an object (seed 1 colander, seed 2 rice
+  cooker, as in §6i); that is the mesh, not the placement, and after the settle those seeds are flat or worse.
+- **Frame 0 disagrees:** in held-out frame 0 both versions sit to the right of the masks (figure), so DA3's pose for
+  frame 0 (the farthest view) or the scene itself (the person is handling objects) differs there. Frame 3 lines up.
+- **Limits:** one clip; masks are automatic (SAM 3), not checked by hand beyond the overlay; 8 held-out object-frame
+  pairs; the dish rack and trash bag have too few masks to be fitted (the rack mesh is visibly too large); only 6 of
+  the 15 frames see the area. DROID's external cameras do not move, so this does not apply to the §4b replays as is.
+
+Figure `figures/w1_multiview_fit.jpg` (rows: input frame 2, held-out 3, held-out 0; snap | fit; white = SAM 3 mask
+outline). Data `data/w/`. Runs `runs/w1-masks-c1096s0`, `runs/w2-mvfit-c1096s{0,1,2}`, `runs/w3-eval-c1096s{0,1,2}`.
+GPU: one 12 s SAM 3 job (after a 120 s wait while another user was on the card); everything else CPU.
+```bash
+python probes/w1_track_masks.py --spec runs/g13-best-of-3/seed0/5_bg/scene_spec.json --frames 0,1,3,4,5,6 --out runs/w1-masks-c1096s0  # simfoundry env
+python probes/w2_multiview_fit.py --spec runs/g13-best-of-3/seed0/3_snap/scene_spec.json --masks runs/w1-masks-c1096s0 --fit-frames 1,4 --out runs/w2-mvfit-c1096s0
+python probes/w3_eval_views.py --spec <snap spec> <fit spec> --names snap mvfit --masks runs/w1-masks-c1096s0 --frames 0,3,5 --out <json>
+```
+
 ## Not run
 - **More than two scenes.** §6c–6i are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
+- **Whole video (§8), next:** run DA3 on more frames of the part that sees the scene (only 6 of 15 do); fit the rack and other objects with masks in one frame only; add it to `g_clip.sh`; clip B and EgoDex; check the SAM 3 masks by hand.
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
@@ -786,6 +850,7 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - `figures/f4b_parallel_jaw_success.jpg` (§4b): tape picked and placed with the parallel jaw, real | sim.
 - `figures/f4b_RAIL_grasp_step64.png` (§4b): RAIL at the grasp step; one pad lands on top of the carrot.
 - `figures/g13_best_of_3_seeds.jpg` (§6i): three seeded SimFoundry runs, start | after; seed 0 chosen.
+- `figures/w1_multiview_fit.jpg` (§8): snap vs multi-view fit in the input frame and two held-out frames.
 - `figures/b1_clipB_general.jpg` (§7): clip B, real frame | start | after | oblique.
 
 ## Open questions for Mellon
