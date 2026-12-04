@@ -33,13 +33,26 @@ from scipy.spatial.transform import Rotation as R
 sys.path.insert(0, str(Path(__file__).parent))
 import r1_settle as r1  # noqa: E402
 from d0_droid_calib_check import cam2base_matrix  # noqa: E402
-from robosuite.models.grippers import Robotiq85Gripper  # noqa: E402
+from robosuite.models.grippers import NullGripper, Robotiq85Gripper  # noqa: E402
 from robosuite.models.robots import Panda  # noqa: E402
 
 HZ = 15.0
 SETTLE_S = 1.0
 GRIP_SCALE = 0.8
 VID_W, VID_H = 640, 360
+# --gripper parallel (Fix 4b, Dec 3): a plain parallel jaw in place of robosuite's Robotiq 2F-85 linkage. Pads sit where
+# the 2F-85's pads sit (hand frame, measured from robosuite's model: open at y = +-0.04, z = 0.127-0.135; grip site at
+# z = 0.145), close along hand y, and are coupled (one drive, like the 2F-85's single motor). The drive applies a
+# constant force, so the pads squeeze with a set force once they meet the object; joint damping sets the closing speed.
+# Bench (gravcomp on, 4 cm box, 0.1 kg): measured per-pad force 20.0 / 40.0 / 101.5 N for 20 / 40 / 100 N; held
+# (7-10 mm slip in 1.5 s); at 200 N the box is pushed sideways out of the grip.
+PJ_OPEN_Y = 0.0425        # pad centre, |y| when open (2F-85 stroke 85 mm)
+PJ_Z = 0.131              # pad centre height below the hand (hand frame +z)
+PJ_PAD = [0.011, 0.004, 0.019]  # pad half-sizes (x width, y thickness, z height), like the 2F-85 fingertip box
+PJ_SPEED = 0.1            # m/s free closing speed (2F-85: 20-150 mm/s): joint damping = drive force / PJ_SPEED
+PJ_PAD_MASS = 0.05
+PJ_ARMATURE = 0.1         # slide-joint armature (kg) and joint-limit time constant (s): without them the 50 g pads
+PJ_LIMIT_TC = 0.004       # push 2-4 cm through the soft joint limits under the drive force (bench: within 1.4 mm with)
 
 
 def quat_wxyz(Rm):
@@ -85,14 +98,55 @@ def grasp_scale(spec, c2b, q_grasp, obj_index):
     return s, p_tip.tolist(), p_obj.tolist()
 
 
-def build(spec, c2b, K_droid, W_d, H_d, weld_object=None):
+def add_parallel_jaw(child, force_N, friction):
+    """replace nothing: add two coupled sliding pads to robosuite's bare Panda hand (NullGripper), see PJ_* above."""
+    hand = child.body("robot0_right_hand")
+    child.site("gripper0_grip_site").pos = [0, 0, 0.145]
+    child.site("gripper0_grip_site_cylinder").pos = [0, 0, 0.145]
+    joints = []
+    for side, sgn in (("left", -1.0), ("right", 1.0)):
+        b = hand.add_body(name=f"gripper0_{side}_pj_finger", pos=[0, sgn * PJ_OPEN_Y, PJ_Z])
+        j = b.add_joint(name=f"gripper0_{side}_pj_joint", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, -sgn, 0],
+                        range=[0, PJ_OPEN_Y], limited=mujoco.mjtLimited.mjLIMITED_TRUE, damping=2 * force_N / PJ_SPEED,
+                        armature=PJ_ARMATURE, solref_limit=[PJ_LIMIT_TC, 1])
+        b.add_geom(name=f"gripper0_{side}_fingerpad_collision", type=mujoco.mjtGeom.mjGEOM_BOX, size=PJ_PAD,
+                   mass=PJ_PAD_MASS, friction=friction, condim=4, rgba=[0.2, 0.2, 0.2, 1])
+        # finger stem up to the hand: visual only (no collisions), so the pads are the only contact surfaces
+        b.add_geom(name=f"gripper0_{side}_pj_stem_visual", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.009, 0.004, 0.03],
+                   pos=[0, 0, -0.045], contype=0, conaffinity=0, mass=0.01, rgba=[0.3, 0.3, 0.3, 1])
+        joints.append(j.name)
+    e = child.add_equality()  # right joint = left joint (eq data[0:5] = polycoef)
+    e.name, e.type, e.objtype = "gripper0_pj_couple", mujoco.mjtEq.mjEQ_JOINT, mujoco.mjtObj.mjOBJ_JOINT
+    e.name1, e.name2 = joints[1], joints[0]
+    e.data[:5] = [0, 1, 0, 0, 0]
+    a = child.add_actuator()
+    # constant-force drive (like the 2F-85's force mode): ctrl +1 squeezes with 2*force_N on the coupled pair (about
+    # force_N per pad once both pads touch), -1 opens; joint damping limits the closing speed
+    a.name, a.trntype, a.target = "gripper0_pj_drive", mujoco.mjtTrn.mjTRN_JOINT, joints[0]
+    a.gaintype, a.biastype = mujoco.mjtGain.mjGAIN_FIXED, mujoco.mjtBias.mjBIAS_NONE
+    a.gainprm[0] = 1.0
+    a.gear[0] = 2 * force_N
+    a.ctrllimited, a.ctrlrange = mujoco.mjtLimited.mjLIMITED_TRUE, [-1, 1]
+
+
+def build(spec, c2b, K_droid, W_d, H_d, weld_object=None, gripper="robotiq", pj_force=40.0, pj_friction=(1.0, 0.005, 0.0001),
+          arm_gravcomp=False):
     W, H = 448 * r1.UP, 252 * r1.UP
     parent = mujoco.MjSpec.from_string(r1.build_xml(spec, W, H))
     c2w = np.asarray(spec["cam2world"])
     T_wb = c2w @ np.linalg.inv(c2b)
     robot = Panda()
-    robot.add_gripper(Robotiq85Gripper())
+    robot.add_gripper(NullGripper() if gripper == "parallel" else Robotiq85Gripper())
     child = mujoco.MjSpec.from_string(robot.get_xml())
+    if gripper == "parallel":
+        add_parallel_jaw(child, pj_force, list(pj_friction))
+    if arm_gravcomp:
+        # Fix 4b: the replay sets the arm's qpos every substep; without this, gravity pulls the arm down inside each
+        # step and the reset lifts it back, which ratchets a held object out of the grip (bench: 2.7 cm/s steady slip
+        # at 20 N per pad). Must be set before compiling (MuJoCo applies gravcomp only if ngravcomp > 0 at compile).
+        for b in child.bodies:
+            if b.name.startswith(("robot0_", "gripper0_")):
+                b.gravcomp = 1.0
     fr = parent.worldbody.add_frame(pos=T_wb[:3, 3], quat=quat_wxyz(T_wb[:3, :3]))
     fr.attach_body(child.worldbody.first_body(), "r_", "")
     # DROID camera in world: the SimFoundry input camera pose, with the real (KarlP) intrinsics, for side-by-side video
@@ -154,6 +208,11 @@ def main():
     ap.add_argument("--pad-friction", default=None, help='"slide torsion roll" for finger pad and tip geoms')
     ap.add_argument("--pad-condim", type=int, default=None, help="condim for finger pad and tip geoms (3, 4 or 6)")
     ap.add_argument("--noslip", type=int, default=None, help="opt.noslip_iterations")
+    ap.add_argument("--gripper", default="robotiq", choices=["robotiq", "parallel"],
+                    help="robotiq: robosuite Robotiq85Gripper (default); parallel: coupled sliding pads, force-capped (Fix 4b)")
+    ap.add_argument("--pj-force", type=float, default=40.0, help="parallel: target squeeze per pad (N); 2F-85 spec 20-235 N")
+    ap.add_argument("--pj-friction", default="1.0 0.005 0.0001", help='parallel: pad "slide torsion roll" friction')
+    ap.add_argument("--arm-gravcomp", action="store_true", help="gravity compensation on robot and gripper bodies (Fix 4b)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -176,10 +235,13 @@ def main():
         scale_info["s"] = float(args.scale)
     if scale_info["s"] != 1.0:
         spec = scale_spec(spec, scale_info["s"])
-    m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"])
+    m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"], gripper=args.gripper,
+                         pj_force=args.pj_force, pj_friction=[float(x) for x in args.pj_friction.split()],
+                         arm_gravcomp=args.arm_gravcomp)
     (args.out / "model.xml").write_text(xml)
     an0 = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
-    gacts = [i for i, n in enumerate(an0) if "finger_1" in n or "finger_2" in n]
+    PJ = args.gripper == "parallel"
+    gacts = [i for i, n in enumerate(an0) if ("pj_drive" in n if PJ else ("finger_1" in n or "finger_2" in n))]
     gn0 = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
     pads = [g for g, n in enumerate(gn0) if n.endswith("fingerpad_collision") or n.endswith("fingertip_collision")]
     gripper = {"kp": [float(m.actuator_gainprm[a, 0]) for a in gacts],
@@ -187,7 +249,12 @@ def main():
                "forcerange": [m.actuator_forcerange[a].tolist() for a in gacts],
                "pad_geoms": [gn0[g] for g in pads], "pad_friction_default": m.geom_friction[pads[0]].tolist(),
                "pad_condim_default": int(m.geom_condim[pads[0]]), "noslip_default": int(m.opt.noslip_iterations)}
-    assert len(gacts) == 2 and len(pads) == 4, (an0, gripper)
+    gripper["model"] = args.gripper
+    gripper["arm_gravcomp"] = bool(args.arm_gravcomp)
+    if PJ:
+        gripper.update(pj_force_per_pad_N=args.pj_force, pj_friction=args.pj_friction, pj_closing_speed_mps=PJ_SPEED,
+                       pj_stroke_m=2 * PJ_OPEN_Y)
+    assert (len(gacts), len(pads)) == ((1, 2) if PJ else (2, 4)), (an0, gripper)
     if args.grip_kp is not None:  # position actuator: gain = kp, bias = [0, -kp, -kv]
         for a in gacts:
             m.actuator_gainprm[a, 0] = args.grip_kp
@@ -263,8 +330,10 @@ def main():
     assert len(arm) == 7, jn
     qa, va = [m.jnt_qposadr[j] for j in arm], [m.jnt_dofadr[j] for j in arm]
     an = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
-    grip_act = [i for i, n in enumerate(an) if "finger_1" in n or "finger_2" in n]
-    assert len(grip_act) == 2, an
+    grip_act = gacts
+    def grip_ctrl(gk):  # gk: recorded command 0 open .. 1 closed
+        c = 1.0 if (args.grip == "binary" and gk > 0.5) else gk
+        return 2 * c - 1 if PJ else GRIP_SCALE * c  # parallel: force drive, -1 open .. +1 full squeeze
     sn = names(m, mujoco.mjtObj.mjOBJ_SITE, m.nsite)
     grip_site = next(i for i, n in enumerate(sn) if n.endswith("grip_site"))
     bo = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.object)
@@ -302,7 +371,7 @@ def main():
     p_obj0, p_con0 = d.xipos[bo].copy(), d.xipos[bc].copy()
     for _ in range(int(SETTLE_S / m.opt.timestep)):
         set_arm(q[0], np.zeros(7))
-        d.ctrl[grip_act] = 0.0
+        d.ctrl[grip_act] = -1.0 if PJ else 0.0
         mujoco.mj_step(m, d)
     p_obj1, p_con1 = d.xipos[bo].copy(), d.xipos[bc].copy()
     grab(0)
@@ -327,7 +396,7 @@ def main():
             a = (s + 1) / n_sub
             set_arm(q[k] + a * (q[k + 1] - q[k]), qd)
             gk = float(np.clip(g_cmd[k], 0, 1))
-            d.ctrl[grip_act] = GRIP_SCALE * (1.0 if (args.grip == "binary" and gk > 0.5) else gk)
+            d.ctrl[grip_act] = grip_ctrl(gk)
             mujoco.mj_step(m, d)
             update_assist(k, gk)
             f_side = finger_force(bo)

@@ -15,6 +15,7 @@ Status as of **2026-12-03 (Thu)**. This is a living document, and the status tab
 | 1+2 | Combined | **done** | SAM 3 scene: max object–object overlap 24.6 → 13.9 mm; still 4/4 move. | §2 |
 | 3 | Size prior instead of stereo | **done, fails** | PennPAL plate: s = 0.99 against stereo 0.86, position error 10.1 → 9.5 cm, gripper still 19.8 cm from the tape. RAIL (toy objects): s = 1.14 / 2.69 where the calibration says 0.69. EPIC: s = 1.20 / 1.22 where the snap says 1.43 / 0.90. | §3 |
 | 4 | Sim gripper drops the object | **done, not fixed** | Default gripper: per-finger contact force peaks at **1,427 N**, 6× the 2F-85 maximum of 235 N; the tape is squeezed out at 4.1 m/s. 10 variants (force limit, friction, condim, noslip): **0 plain successes**. The in-spec grips (153–158 N max) don't lift the tape, and 4/10 runs eject the tape or go unstable. | §4 |
+| **4b** | **Gripper, second try (added Thu night)** | **first plain success, with a calibrated scene** | Replaced robosuite's 2F-85 linkage with a plain parallel jaw (coupled pads, constant squeeze 20–100 N per pad, ~80 mm/s closing) and found a replay bug: the arm sags under gravity inside each physics step and is reset after it, which ratchets a held object out of the grip (bench: 2.7 cm/s slip; fixed with arm gravity compensation). With both, and the scene scaled so the tape is where the demo grasped it (s = 0.90, uses the demo), the tape is picked up, carried and dropped in the plate with no assist: **3 of 8** squeeze settings succeed (20, 30, 40 N per pad), peak 141 N per pad (2F-85 spec ≤ 235 N). **Uncalibrated scene: 0 of 5** (fingers reach only the top 1.2 cm of the tape). The 2F-85 in the calibrated scene still blows up (649 N, thrown). | §4b |
 | 5 | Background mesh | **done (visual only)** | Textured mesh from the frame's per-pixel depth; hidden regions filled from the counter/wall planes and SimFoundry's object-removed image. Lines up with the frame from the input camera. Not yet removed: the person's arm (no hand mask), and black seams at depth jumps. | §6c |
 | 6 | FLUX for image editing | **done (gate accepted by you Tue)** | FLUX.1-Kontext-dev runs locally for SimFoundry's object removal and completion: 2.4 GB peak GPU with per-layer offload, ~78 s per call. | §6d |
 | 7 | SceneRig vs SimFoundry | **blocked** (SAM 3D gate: NO; Isaac EULA: NO) | | Blocked |
@@ -243,6 +244,65 @@ The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
 **Command and git SHA:** `1bec762`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip binary [--grip-kp 100] [--grip-force F] [--pad-friction "s t r"] [--pad-condim 6] [--noslip 10] --out runs/f4/P-<variant>
+```
+
+## 4b. Gripper, second try: parallel jaw + a replay bug (added Thu night)
+**Why.** §4 ended with no plain success and three untried options; you asked to at least try to get the grip working.
+(The human-hand / contact stack that would drive grasps from the video is cut until winter, CLAUDE.md; this is the
+robot gripper only.) Same episode and scene as §4: PennPAL, stereo + snap, roll of tape `o1` into the plate `o0`,
+binary grip command, kinematic arm replay, CPU, no assist.
+
+**1. A plain parallel jaw** (`d1_droid_replay.py --gripper parallel`). In place of robosuite's underactuated 2F-85
+linkage: two box pads (2.2 × 0.8 × 3.8 cm, like the 2F-85 fingertip) on sliding joints, placed where robosuite's 2F-85
+pads are (measured from its model: 13.1 cm below the hand, open ±4.25 cm, 85 mm stroke), coupled to one drive like the
+2F-85's single motor. The drive pushes with a constant force (`--pj-force`, per pad once both touch), closing speed set
+by joint damping to 0.1 m/s. Bench checks (4 cm, 0.1 kg box held in the air, gravity on after the close):
+- measured squeeze per pad 20.0 / 40.0 / 101.5 N for 20 / 40 / 100 N; box held (7–10 mm slip in 1.5 s); at 200 N the
+  coupling lets one pad win and the box is pushed out sideways;
+- the pads first pushed 2–4 cm through their joint limits (light pads, soft limits); joint armature 0.1 kg and a 4 ms
+  limit time constant keep them within 1.4 mm; closing speed then 77–88 mm/s (2F-85: 20–150 mm/s).
+
+**2. A replay bug** (`--arm-gravcomp`). The bench box first slid out of a 20 N grip at a steady 2.7 cm/s whatever the
+friction settings (elliptic cone, impratio 10–100, noslip 10, stiffer pad contacts: all still dropped it). Cause: the
+replay sets the arm's joint angles before every physics step; inside the step gravity pulls the arm down and the held
+object with it, then the reset lifts the arm back but not the object. With gravity compensation on the robot bodies
+(as a real arm controller does) the box holds. Note: the §4 runs had this bug too.
+
+**Results** (PennPAL; s = world scale; "grasp" = scale chosen so the tape is where the demo's gripper closed, i.e. uses
+the demonstration, a calibration not a prediction, as in last week's `--scale grasp`):
+
+| Variant | s | gripper → tape at grasp | tape lift | grip per pad, median / max (N) | tape final displacement | in plate |
+|---|---|---|---|---|---|---|
+| §4 last week: 2F-85, default | 1 | 6.58 cm | 5.1 cm | 97 / 1,427 | 50.2 cm | no |
+| 2F-85 + gravcomp | 1 | 6.58 cm | 0 | never both fingers | 0 | no |
+| jaw 40 N, no gravcomp | 1 | 6.58 cm | 0.06 cm | never both | 1.3 cm | no |
+| jaw 20 / 40 / 100 N + gravcomp | 1 | 6.58 cm | 0.03–0.14 cm | never both | 0.5–0.9 cm | no (0 of 3) |
+| 2F-85 + gravcomp | 0.90 | 6.37 cm | 2.7 cm | 26 / **649** | **88 m** (thrown, 41 m/s) | no |
+| jaw 40 N, no gravcomp | 0.90 | 1.04 cm | 3.4 cm | 37 / 146 | 13.8 cm | no (dropped) |
+| **jaw 20 N + gravcomp** | 0.90 | 1.12 cm | **10.6 cm** | 20 / 141 | 29.6 cm | **yes** |
+| **jaw 30 N + gravcomp** | 0.90 | 1.12 cm | **10.6 cm** | 30 / 141 | 29.9 cm | **yes** |
+| **jaw 40 N + gravcomp** | 0.90 | 1.12 cm | **10.0 cm** | 37 / 141 | 20.2 cm | **yes** |
+| jaw 50 N + gravcomp | 0.90 | 1.12 cm | 11.1 cm | 38 / 141 | 34.6 cm | no (carried past, stays on the finger) |
+| jaw 60 / 80 N + gravcomp | 0.90 | 1.12 cm | 5.7 / 4.5 cm | 41 / 142, 39 / 142 | 12.5 / 12.6 cm | no (dropped early in the lift) |
+| jaw 100 N + gravcomp | 0.90 | 1.13 cm | 11.1 cm | 37 / 142 | 36.6 cm | no (carried past, stays on the finger) |
+
+"Never both" = both pads never touched the tape at the same time. The 141 N maxima are the first-contact impact; all
+squeeze maxima of the jaw are within the 2F-85 spec (≤ 235 N).
+
+- **What made the difference: all three of** a gripper model that doesn't blow up, the gravity-compensation fix, and
+  the tape being where the real one was. Remove any one and it fails (rows above).
+- **In the reconstructed scene as is (s = 1), the gripper cannot succeed:** at the grasp step the pads' bottoms are at
+  0.0 cm and the tape's top at 1.2 cm, so the fingers only touch its upper rim (one pad touched it for 2 steps). This is
+  the depth/scale error of §3, not a gripper problem; the success above needs the demo to fix the scale.
+- **Window, not a point:** 20–40 N per pad succeed, 50–100 N fail (the grasp is one pad inside the roll's hole, one
+  outside; above 40 N the roll stays hooked on the inner pad at release, or is dropped as the lift starts).
+- **One episode, one object.** RAIL and other episodes not run. The jaw's pads are drawn without a hand body (they
+  look detached in the video); physics is unaffected.
+
+Figure `figures/f4b_parallel_jaw_success.jpg` (steps 57, 70, 95, 122; real | sim, jaw 40 N). Video
+`videos/f4b_PJ40_scalegrasp_gravcomp.mp4`. Data `data/f4b/*.json`, runs `runs/f4b/`. CPU only, ~10 s per replay.
+```bash
+~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --grip binary --gripper parallel --pj-force 40 --arm-gravcomp --scale grasp --out runs/f4b/PJ40-scalegrasp-gravcomp
 ```
 
 ## 6b. Keep the reconstructed look, give physics simple shapes (added after Fixes 1–4)
@@ -666,7 +726,7 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
 - **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
-- **Fix 4 assisted replays per variant, and RAIL:** see §4.
+- **Fix 4 assisted replays per variant, and RAIL:** see §4. §4b ran on PennPAL only; the parallel jaw is not yet tried on RAIL or other episodes.
 - **Task 2 RoboCasa swap + scripted grasp:** the condition (board ≤ 2 cm) was not met in any variant. Best: 6.2 cm, upright.
 - **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
 
@@ -702,12 +762,13 @@ Figure `figures/b1_clipB_general.jpg` (real frame | start | after | oblique). Vi
 - `figures/g6_settle_methods_compare.jpg` (§6f): push vs sampled search vs Real2Sim stage 1.
 - `figures/g8_hulls_compare.jpg` (§6g): boxes vs hulls, push vs search.
 - `figures/g11_simfoundry_runs_compare.jpg` (§6h): three SimFoundry runs of stages 6–12 on identical input.
+- `figures/f4b_parallel_jaw_success.jpg` (§4b): tape picked and placed with the parallel jaw, real | sim.
 - `figures/g13_best_of_3_seeds.jpg` (§6i): three seeded SimFoundry runs, start | after; seed 0 chosen.
 - `figures/b1_clipB_general.jpg` (§7): clip B, real frame | start | after | oblique.
 
 ## Open questions for Mellon
 - **Simple collision shapes under reconstructed visuals (§6b, §6g):** the scene settles only when physics uses simplified shapes, now one convex hull per object (open tray for containers), under the unchanged reconstructed mesh. Is "visual = reconstruction, collision = convex hull" acceptable for the dataset?
-- **Gripper:** robosuite's 2F-85 cannot hold the tape at any in-spec setting we tried. Should we switch to a simplified parallel-jaw model, and is assisted success acceptable as the reported metric until then?
+- **Gripper (§4, §4b):** robosuite's 2F-85 cannot hold the tape at any setting tried; a plain parallel jaw (20–40 N per pad) plus an arm gravity-compensation fix gives the first plain success, but only in a scene scaled from the demo. Is the parallel jaw acceptable as the sim gripper, and is a demo-calibrated scale acceptable until depth is solved?
 - **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
 - **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?
 - **Nested / stacked objects (answered Thu, §6f–6g):** the colander–wok overlap was the wok's box collider around an upside-down (dome) wok, not a pose error. Convex hulls plus a sampled pose search with physics in the loop fix it on this frame.
