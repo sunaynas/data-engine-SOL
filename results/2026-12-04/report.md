@@ -1,10 +1,30 @@
 # Friday fixes for the Dec 4 Mellon meeting
 
-Status as of **2026-12-03 (Thu)**. This is a living document, and the status table is kept current.
+Status as of **2026-12-04 (Fri), final for the meeting**. GPU work stopped Fri early morning; everything below was run, nothing is estimated.
 - Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Code for Fixes 1–4 is at `1bec762`.
 - Last week's report: `results/2026-11-23/report.md`. Every "last week" number below was re-run through this week's probe on last week's run dir, and it reproduces last week's figures (board 6.34 cm, rack 3.23 cm, IoU at start 0.502 vs 0.501).
 - Machine: RTX 4090 24 GB, shared; about 950 MiB in use by another process at the start. Disk: **235 GB free** (`df -h /`, 87% used).
 - Fixes 1–4 and §6b–6c ran on CPU (EGL for rendering only). From Tue, SimFoundry reruns (§6d, §6h) used the GPU, after checking `nvidia-smi` (no other user at the start). No paid calls all week.
+
+## Summary for Mellon (one page)
+- **$0 all week.** FLUX + Qwen run locally; no Gemini or other paid calls (`SPEND_CAP=0`).
+- **One command, no per-scene settings:** clip → SimFoundry (frame chosen by its own heuristic) → settled MuJoCo scene
+  (`probes/g_clip.sh`). Run on two EPIC clips (frame 1096, `clip_B_room`).
+- **Scenes now hold still.** Convex-hull colliders + a sampled pose search with physics in the loop (§6f–6g): on EPIC
+  1096, 1 of 5 objects moves > 2 cm when physics starts (last week 4 of 4); the colander stays on the wok.
+- **Reconstruction match to the frame** (reference IoU after the settle, EPIC 1096; last week 0.166):
+  - single SimFoundry runs vary widely (0.223–0.352, §6h); now seeded and repeatable (§6i);
+  - best-of-3 seeds, scored without the references, picks the seed that is best on the references (2 of 2 sets, §6i);
+  - using several frames of the video to place objects (§8): **0.344 / 0.266 / 0.259 → 0.545 / 0.316 / 0.331**
+    on the three seeds (3 of 3 up). On held-out views the gain is +0.04 with one frame split and flat with another.
+- **Gripper (§4b): first plain pick-and-place in sim** (tape into the plate, no assist) with a simple parallel jaw and a
+  replay bug fixed (the arm sagged under gravity inside each step). It needs the object where the real one was: 3 of 7
+  squeeze settings succeed with a demo-calibrated scale; 0 of 5 in the scene as reconstructed; 0 of 10 on RAIL.
+- **Main blockers now:** object placement is off by a few cm (depth and sideways), which is what stops grasps;
+  generated meshes are rough (rack, rice cooker) and bad ones still get thrown by physics; evaluation rests on one
+  labelled frame, and silhouette IoU from the input camera cannot see depth errors.
+- **Open questions** are at the end (gripper model, demo-calibrated scale, ~1 GPU hour per frame for best-of-3,
+  invented objects, collision shapes under reconstructed visuals).
 
 ## Status
 
@@ -846,6 +866,7 @@ Data `data/w/pipeline_seed{0,1,2}/`, `data/w/clipB/`. Runs `runs/g14b-pipeline-m
 
 ## Not run
 - **More than two scenes.** §6c–6i are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
+- **Collider-based overlap check in the multi-view fit (§8):** written (the fit checks overlap on the same convex-hull / tray colliders physics uses, sharing `f5_proxies.tray_or_solid`; the refactor of `f5_proxies.py` gives byte-identical output), but its 3-seed run was **stopped before it finished** when GPU time ended, so there are no results. The §8 numbers are from the voxel-shell version (`9de942b`).
 - **Whole video (§8), next:** run DA3 on more frames of the part that sees the scene (only 6 of 15 do); fit the rack and other objects with masks in one frame only; check overlap on the hull colliders, not the visual meshes; clip B (needs denser DA3 frames) and EgoDex; check the SAM 3 masks by hand.
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
@@ -867,6 +888,8 @@ Data `data/w/pipeline_seed{0,1,2}/`, `data/w/clipB/`. Runs `runs/g14b-pipeline-m
   - §6h rerun (stages 6–12): see §6h.
   - §6i seeded runs (3 seeds + a stage-6 repeat): 68 min in total, peak 18,408 MiB (stage 7); see §6i.
   - §7 clip B: see §7.
+  - §8 SAM 3 masks across frames: 12 s (one job, after a 120 s wait for another user); clip B's mask step: seconds. All other §4b and §8 work ran on CPU.
+  - GPU work stopped Fri early morning; no GPU job was left running.
 - **Settle search (§6f–6g), CPU:** 14.5 s (0.3 s rollouts) to 46.5 s (1 s rollouts) for 6 objects on 8 threads; full general pipeline 73 s.
 - **CPU:**
   - CoACD: 34–109 s per object (8 runs).
