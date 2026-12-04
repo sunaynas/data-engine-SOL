@@ -1,10 +1,10 @@
 # Friday fixes for the Dec 4 Mellon meeting
 
-Status as of **2026-11-30 (Mon) night**. This is a living document, and the status table is kept current.
+Status as of **2026-12-03 (Thu)**. This is a living document, and the status table is kept current.
 - Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Code for Fixes 1–4 is at `1bec762`.
 - Last week's report: `results/2026-11-23/report.md`. Every "last week" number below was re-run through this week's probe on last week's run dir, and it reproduces last week's figures (board 6.34 cm, rack 3.23 cm, IoU at start 0.502 vs 0.501).
 - Machine: RTX 4090 24 GB, shared; about 950 MiB in use by another process at the start. Disk: **235 GB free** (`df -h /`, 87% used).
-- Everything this week ran on CPU, with EGL used for rendering only. No GPU jobs and no paid calls.
+- Fixes 1–4 and §6b–6c ran on CPU (EGL for rendering only). From Tue, SimFoundry reruns (§6d, §6h) used the GPU, after checking `nvidia-smi` (no other user at the start). No paid calls all week.
 
 ## Status
 
@@ -21,6 +21,10 @@ Status as of **2026-11-30 (Mon) night**. This is a living document, and the stat
 | **6b** | **Collision proxies + levelling (added Mon night, after Fixes 1–4)** | **done; the stand-in scene settles** | Stand-in: **1/6** objects move > 2 cm after placement (last week 5/6); only the invented frying pan moves. SAM 3: 2/4 (last week 4/4): the colander's support, the wok, was not reconstructed, and the board slides 5 cm. SAM 3 IoU after the settle **0.436** (last week 0.166). The visual meshes are unchanged. | §6b |
 | **6c** | **General pipeline, no per-scene inputs (added Tue)** | **done on EPIC 1096; GPU steps waiting** | Same code and constants for every scene. EPIC 1096 (SAM 3 scene): **2/4** move > 2 cm after placement (last week 4/4); IoU start / after **0.463 / 0.266** (last week 0.502 / 0.166). The two that move are flagged, not hidden: SimFoundry's colander mesh (fused with the missed wok, snapped to 1.43×) starts 209 mm inside the rack, beyond the 3 cm push cap. Upstream SimFoundry still ran with hand-typed arguments; rerun with defaults needs the GPU. | §6c |
 | **6d** | **SimFoundry with no per-scene input, $0 (FLUX + Qwen), added Tue** | **done** | Object list from one fixed Qwen prompt; FLUX for removal and completion; all other SimFoundry settings default; $0, no Gemini call. **7 objects**, including the **wok** that last week's run missed. Settle: **5/7** move (on last week's 4 objects: 2/4 vs 4/4). IoU start / after **0.445 / 0.290** (last week 0.502 / 0.166). Colander thrown 1.1 m off the wok (both got solid boxes); 2 junk objects (drain strainer 2 cm, trash bag 5 cm). | §6d |
+| **6e** | **Stack rule (lift past the 3 cm cap), added Thu** | **tried, rejected** | Clears every overlap (58 → 0 mm) but lifts objects out of their image position: IoU at start 0.445 → 0.262, and the colander still falls. Off in the pipeline. A 3 cm minimum-size rule was kept (drops the 2 cm drain strainer). | §6e |
+| **6f** | **Two published settle methods, added Thu** | **done** | Reimplemented a REST3D-style sampled 6-DoF pose search (MuJoCo in the loop) and Real2Sim stage 1 (SDF penalties on a support graph). Only the sampled search keeps the colander in the scene (moves 0.11 m vs 1.00 m); Real2Sim stage 1 leaves the 58 mm overlap. The input frame shows the wok and colander are **upside down**, the colander resting on the wok's dome: the wok's box collider was the problem. | §6f |
+| **6g** | **Convex-hull colliders + sampled search, added Thu** | **done; now the pipeline default** | Hulls cut the colander/wok overlap 58.3 → 1.8 mm. With 1 s rollouts the colander stays on the wok over 3 seeds (moves 3–6 cm); mean IoU after the settle **0.31–0.35** (§6d 0.290, last week 0.166). 3/6 still move > 2 cm. Pipeline end to end: 73 s on CPU. | §6g |
+| **6h** | **Invented board rejected, added Thu** | **running** | The flat "cutting board" is not in the photo: FLUX painted it in when it erased the dish rack, and SimFoundry's check for invented objects passed it (15% of its mask matches the frame, threshold 0.10). Rerun with SimFoundry's stricter shipped threshold 0.15 (rejects the board and the drain strainer). The real board, upright against the wall, is not reconstructed. | §6h |
 | — | Task 2 board swap + grasp | **not run**: condition not met | The board does not stay put in any variant; best is 6.2 cm, upright. | §1 |
 
 ## 1. Objects start inside the counter or wall
@@ -510,7 +514,10 @@ Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; s
 `videos/g8_hull_search_1s_input.mp4`. Data `data/g8/`. Run `runs/g8-epic1096-hull`.
 
 ## Not run
-- **General pipeline, GPU steps** (§6c): SimFoundry rerun with default arguments, environment masks with the fixed prompts, hand mask for the background. The GPU was at 99–100% from other users.
+- **General pipeline on any scene other than EPIC frame 1096.** Every §6c–6h number is from one frame. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only); the one other local clip, `clip_B_room` (EPIC), is queued after §6h.
+- **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
+- **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).
+- **Recovering the real cutting board** (§6h): would need a detection pass on the original frame, not on FLUX's edited images.
 - **Fix 4 assisted replays per variant, and RAIL:** see §4.
 - **Task 2 RoboCasa swap + scripted grasp:** the condition (board ≤ 2 cm) was not met in any variant. Best: 6.2 cm, upright.
 - **RAIL size-prior replay:** s = 2.69 for the pot contradicts the grasp calibration (0.69) by 3.9×, so a replay would not test anything.
@@ -521,8 +528,12 @@ Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; s
 - **Downloads:** FLUX.1-Kontext-dev, 32 GB (Tue, approved). Nothing else.
 
 ## Cost and compute
-- **Paid calls: 0.** Gemini spend $0.00, so there is no ledger this week.
-- **GPU jobs: 0.** EGL rendering only.
+- **Paid calls: 0.** Gemini spend $0.00, so there is no ledger this week. §6d onward run with `SPEND_CAP=0`, which refuses any Gemini call.
+- **GPU jobs** (`nvidia-smi` checked first each time; no other user on the card):
+  - §6d SimFoundry, FLUX + Qwen (successful attempt): stage 5 550 s / peak 20,779 MiB; stage 6 654 s / 4,141 MiB; stage 7 447 s / 19,265 MiB; stage 8 117 s / 5,737 MiB; stage 11 328 s / 2,967 MiB; stages 10, 12 < 5 s. About 35 min in total.
+  - Three failed attempts before it (0 objects; two out-of-memory at 24,047 MiB): logs in `runs/a-recon-general/attempt*`.
+  - §6h rerun (stages 6–12): see §6h.
+- **Settle search (§6f–6g), CPU:** 14.5 s (0.3 s rollouts) to 46.5 s (1 s rollouts) for 6 objects on 8 threads; full general pipeline 73 s.
 - **CPU:**
   - CoACD: 34–109 s per object (8 runs).
   - Settles: 0.06–11.4 s of physics per 2 s settle. 5 mm boxes cost 12–25× the original hulls.
@@ -537,10 +548,15 @@ Figure `figures/g8_hulls_compare.jpg` (rows: §6d; push + hulls; search 0.3 s; s
 - `figures/f3_before_after_input.jpg`: real frame | last week | size prior, at start | after the settle.
 - `figures/f2_rack_collision_original_vs_boxes.jpg`: stand-in rack, visual vs collision, original hulls (left) vs boxes (right).
 - Fix 4 has no figure, because there was no successful replay.
+- `figures/g1_general_before_after_input.jpg` (§6c), `figures/g4_general_flux_qwen_before_after_input.jpg` (§6d).
+- `figures/g6_settle_methods_compare.jpg` (§6f): push vs sampled search vs Real2Sim stage 1.
+- `figures/g8_hulls_compare.jpg` (§6g): boxes vs hulls, push vs search.
 
 ## Open questions for Mellon
-- **Simple collision shapes under reconstructed visuals (§6b):** this is the only change this week that makes the reconstructed scene settle (stand-in 1/6 move, last week 5/6), and it keeps the reconstructed appearance. Is "visual = reconstruction, collision = proxy" acceptable for the dataset?
+- **Simple collision shapes under reconstructed visuals (§6b, §6g):** the scene settles only when physics uses simplified shapes, now one convex hull per object (open tray for containers), under the unchanged reconstructed mesh. Is "visual = reconstruction, collision = convex hull" acceptable for the dataset?
 - **Gripper:** robosuite's 2F-85 cannot hold the tape at any in-spec setting we tried. Should we switch to a simplified parallel-jaw model, and is assisted success acceptable as the reported metric until then?
 - **Monocular depth without stereo:** a category size prior does not work (§3). Do we accept stereo or other metric depth as a requirement for EPIC-like inputs? Or should the per-object snap use a different metric cue, such as a hand of known size in the frame?
 - **Generated meshes with no flat base** (the rice cooker) tip over regardless of pose. Should we level onto the largest stable facet, or replace them with a RoboCasa asset, as Task 2 does for the board?
-- **Nested objects:** the overlaps are between real surfaces, so they are a pose/scale error, not a collision-shape error. Is a joint "objects must not intersect" constraint in the pose fit in scope?
+- **Nested / stacked objects (answered Thu, §6f–6g):** the colander–wok overlap was the wok's box collider around an upside-down (dome) wok, not a pose error. Convex hulls plus a sampled pose search with physics in the loop fix it on this frame.
+- **Invented objects (§6h):** FLUX fills each erased region and can paint new objects (a flat board where the rack was), which are then segmented and reconstructed. SimFoundry's guard is a threshold on how much of the mask matches the original frame; shipped values 0.10–0.15. Is 0.15 acceptable, or should every object be detected on the original frame only?
+- **Which frame to reconstruct:** frame 1096 was chosen by hand. For EgoDex at scale we need a rule (e.g. the clip's first frame, or the frame with the least hand occlusion).
