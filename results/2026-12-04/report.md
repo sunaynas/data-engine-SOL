@@ -1,7 +1,7 @@
 # Friday fixes for the Dec 4 Mellon meeting
 
 Status as of **2026-12-04 (Fri), final for the meeting**. GPU work stopped Fri early morning; everything below was run, nothing is estimated.
-- Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Code for Fixes 1–4 is at `1bec762`.
+- Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Code for Fixes 1–4 is at `37b6f9a`.
 - Last week's report: `results/2026-11-23/report.md`. Every "last week" number below was re-run through this week's probe on last week's run dir, and it reproduces last week's figures (board 6.34 cm, rack 3.23 cm, IoU at start 0.502 vs 0.501).
 - Machine: RTX 4090 24 GB, shared; about 950 MiB in use by another process at the start. Disk: **235 GB free** (`df -h /`, 87% used).
 - Fixes 1–4 and §6b–6c ran on CPU (EGL for rendering only). From Tue, SimFoundry reruns (§6d, §6h) used the GPU, after checking `nvidia-smi` (no other user at the start). No paid calls all week.
@@ -102,7 +102,7 @@ Status as of **2026-12-04 (Fri), final for the meeting**. GPU work stopped Fri e
 - **Cutting board:** after the snap it sits where the depth sees it, but its hidden lower edge has nothing under it in the sim. It drops 6.2 cm and then stays upright against the wall (A then B). It still misses the ≤ 2 cm condition, so the **Task 2 swap and grasp were not run**.
 - **B's cost:** a board wedged between the wall and the rack needs a 12 cm translation to clear both, and then it falls.
 
-**Command and git SHA:** `1bec762`.
+**Command and git SHA:** `37b6f9a`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/f1_snap.py --env-spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --out runs/f1a-snap-sam3
 ```
@@ -153,7 +153,7 @@ The stand-in scene uses the same commands with `runs/r3-env/r1-simfoundry-mjcf`,
 
 **Reading.** Neither fix, nor both together, gets any object under 2 cm except the stand-in rack, which already stayed put last week. The overlaps that remain are between surfaces that are really there: the colander, wok and pan meshes intersect the rack's deck. That comes from per-object pose and scale errors (snap scale 1.3–1.4 for colander and wok, against 0.8–1.0 for the others), not from collision shapes.
 
-**Command and git SHA:** `1bec762`.
+**Command and git SHA:** `37b6f9a`.
 ```bash
 ~/miniforge3/envs/simfoundry/bin/python probes/f2_collision.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --objects o0 o1 --method <original|boxes|coacd> [--voxel 0.005] [--threshold 0.02 --max-hulls 128] --out runs/f2-coll-sam3/<variant>
 ```
@@ -198,7 +198,7 @@ The combination uses the same commands with `--spec runs/f1a-snap-sam3/scene_spe
 
 A known size needs a known *instance*, or another metric cue.
 
-**Command and git SHA:** `1bec762`.
+**Command and git SHA:** `37b6f9a`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r1_robocasa_sizes.py --categories plate carrot pot colander cutting_board tape dish_rack rice_cooker --out runs/f3-sizes/robocasa_sizes.json
 ```
@@ -262,7 +262,7 @@ The tape is squeezed out of the grip, a contact blow-up, not a slow slip.
 
 **Files:** `runs/f4/P-<variant>/replay.json` (fields `gripper`, `grip_force_N`, `object_max_speed_mps`), `replay_real_vs_sim.mp4`.
 
-**Command and git SHA:** `1bec762`.
+**Command and git SHA:** `37b6f9a`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py --spec runs/d2-PennPAL-stereo-spec/scene_spec.json --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --object o1 --container o0 --scale none --grip binary [--grip-kp 100] [--grip-force F] [--pad-friction "s t r"] [--pad-condim 6] [--noslip 10] --out runs/f4/P-<variant>
 ```
@@ -380,7 +380,7 @@ Figure `figures/f4b_parallel_jaw_success.jpg` (steps 57, 70, 95, 122; real | sim
 
 The figure shows the tray-base-at-box-bottom variant. In it the colander sinks below the rack's visual deck, which is what led to the floor rule.
 
-**Command and git SHA:** `19516df`.
+**Command and git SHA:** `ac9a13b`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/f5_proxies.py --spec runs/r3-env/r1-simfoundry-sam3-mjcf/scene_spec.json --out runs/f5-proxy-sam3/floor
 ```
@@ -439,7 +439,7 @@ Container test: dish rack = tray (cavity 6.1 cm of 15.5 cm). Colander = box (cav
 
 **Figure:** `figures/g1_general_before_after_input.jpg` (frame | last week after settle | general start | general after). **Videos:** `videos/g1_general_settle_{input,oblique}.mp4`. **Data:** `data/g1/`.
 
-**Command and git SHA:** `11b8c67`. Steps 1–5 as in `probes/g_pipeline.sh`; the settle:
+**Command and git SHA:** `a2ddbb1`. Steps 1–5 as in `probes/g_pipeline.sh`; the settle:
 ```bash
 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO_EGL_DEVICE_ID=1 ~/miniconda3/envs/ie/bin/python probes/f1_settle.py --spec runs/g1-epic1096-sam3/5_bg/scene_spec.json --variants push --order area --max-push 0.03 --drop --bodies '{"colander":"o0","dish rack":"o1","cutting board":"o2","rice cooker":"o3"}' --out runs/g1-epic1096-sam3/6_settle
 ```
@@ -469,7 +469,7 @@ __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO
 
 **Objects** (SimFoundry categories): strainer (the colander), **pan (the wok)**, dish rack, drain strainer (2 cm, wrong), cutting board, rice cooker, trash bag (5 cm, wrong). SimFoundry's own checks did not drop the two wrong ones.
 
-**General pipeline** (`probes/g_pipeline.sh` @ `5f66f27`, same as §6c plus supports from depth and the hand mask):
+**General pipeline** (`probes/g_pipeline.sh` @ `01a2a8f`, same as §6c plus supports from depth and the hand mask):
 
 | | **last week** | §6c (last week's reconstruction) | **§6d (no per-scene input)** |
 |---|---|---|---|
@@ -486,7 +486,7 @@ __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json MUJOCO
 
 **Figure:** `figures/g4_general_flux_qwen_before_after_input.jpg`. **Videos:** `videos/g4_general_settle_{input,oblique}.mp4`. **Data:** `data/g4/` (settle, proxies, background, env fit, object list, stage times).
 
-**Commands and git SHA:** data-engine-SOL `2c4d889`; SimFoundry `fce4672`.
+**Commands and git SHA:** data-engine-SOL `393c8f7`; SimFoundry `fce4672`.
 ```bash
 SIMFOUNDRY_QWEN_MAX_GPU_GIB=14 ~/miniforge3/envs/simfoundry/bin/python probes/g_object_list.py --image Data/clip_A_task_general/s1_video/frames_subsampled_15/frame_0047.png --out runs/a-recon-general/object_list
 ```
@@ -532,7 +532,7 @@ so they're physically valid, and reimplemented two of them on our pipeline.
 None of the four handles a bowl rebuilt solid, or one object nested in another. All four optimise rotation as well as
 position; our push and lift moved objects in a straight line only.
 
-**Methods** (code `39b8799`; same scene and proxies as §6e, 3 cm rule on; CPU only):
+**Methods** (code `f503bff`; same scene and proxies as §6e, 3 cm rule on; CPU only):
 - **A. Sampled pose search** (`g_pose_search.py`, REST3D-style):
   - Objects are placed lowest first (SimuScene's order).
   - Each one gets a cross-entropy search over 6-DoF pose changes: 256 candidates × 8 rounds, top 5% kept.
@@ -722,11 +722,11 @@ the choice, it is not used by it.
 (`gpu_wait.sh` before each stage). Selection: 3 min 8 s CPU for all three (pipeline + scoring). $0.
 
 Figure `figures/g13_best_of_3_seeds.jpg` (rows: seeds 0, 1, 2; start | after 2 s, input camera). Data `data/g13/`.
-Runs `runs/a-recon-seed-c1096_seed{0,0rep,1,2}`, `runs/g13-best-of-3`. Code: data-engine-SOL `d1fcbb0` (g_select.py, g_best_of.sh), SimFoundry local `f48fcab`.
+Runs `runs/a-recon-seed-c1096_seed{0,0rep,1,2}`, `runs/g13-best-of-3`. Code: data-engine-SOL `e9124c1` (g_select.py, g_best_of.sh), SimFoundry local `f48fcab`.
 
 ## 7. Second clip: EPIC `clip_B_room`, whole clip with no per-scene input (added Thu)
 
-**What:** the first scene other than EPIC frame 1096. One script, `probes/g_clip.sh` (code at `96e5a59` + the `include_invalid` fix), with no per-clip settings:
+**What:** the first scene other than EPIC frame 1096. One script, `probes/g_clip.sh` (code at `9130bbb` + the `include_invalid` fix), with no per-clip settings:
 1. SimFoundry stages 3–4, with **SimFoundry's own heuristic frame choice** (`img_idx=auto`, `mode=heuristic`, no VLM call): it picked frame index 3, `frame_0460`.
 2. Object names from the fixed Qwen prompt: gas stove, plates, spoon, bottle, container, lid, jar.
 3. SAM 3 environment masks with the fixed prompts.
@@ -866,7 +866,7 @@ Data `data/w/pipeline_seed{0,1,2}/`, `data/w/clipB/`. Runs `runs/g14b-pipeline-m
 
 ## Not run
 - **More than two scenes.** §6c–6i are on EPIC frame 1096 and §7 on `clip_B_room`. No EgoDex video is on the machine (`~/Desktop/ml-egodex` is the code only).
-- **Collider-based overlap check in the multi-view fit (§8):** written (the fit checks overlap on the same convex-hull / tray colliders physics uses, sharing `f5_proxies.tray_or_solid`; the refactor of `f5_proxies.py` gives byte-identical output), but its 3-seed run was **stopped before it finished** when GPU time ended, so there are no results. The §8 numbers are from the voxel-shell version (`9de942b`).
+- **Collider-based overlap check in the multi-view fit (§8):** written (the fit checks overlap on the same convex-hull / tray colliders physics uses, sharing `f5_proxies.tray_or_solid`; the refactor of `f5_proxies.py` gives byte-identical output), but its 3-seed run was **stopped before it finished** when GPU time ended, so there are no results. The §8 numbers are from the voxel-shell version (`7c55bf0`).
 - **Whole video (§8), next:** run DA3 on more frames of the part that sees the scene (only 6 of 15 do); fit the rack and other objects with masks in one frame only; check overlap on the hull colliders, not the visual meshes; clip B (needs denser DA3 frames) and EgoDex; check the SAM 3 masks by hand.
 - **FLUX vs Gemini, controlled.** Last week (Gemini) and §6d (FLUX) also differ in the object list, so their numbers don't isolate FLUX. A fair test reruns stages 5–6 with Gemini on Qwen's object list; it costs Gemini calls, so it wasn't run.
 - **Real2Sim stage 2** (differentiable physics, DiffSDFSim): not installed; only stage 1 was compared (§6f).

@@ -80,7 +80,7 @@ Variants (`probes/r1_settle.py`):
 
 Figures: `figures/t1_settle_input_view.jpg` (real frame | reconstructed pose | after 2 s, for each variant, from the input camera), `figures/t1_settle_oblique.jpg`. Videos: `videos/t1_settle_raw_input.mp4`, `videos/t1_settle_raw_oblique.mp4`, `videos/t1_settle_fix_oblique.mp4`.
 
-**Command and git SHA:** `data-engine-SOL` @ `1bfca44` (ie env).
+**Command and git SHA:** `data-engine-SOL` @ `d302819` (ie env).
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r1_build_mjcf.py --scene-dir ~/vla-recon/repos/SimFoundry/Data/clip_A_task --labels '{"iter_0":"colander+spatula","iter_1":"wok","iter_2":"frying pan (likely invented)","iter_3":"dish rack","iter_4":"cutting board","iter_5":"rice cooker"}' --out runs/r1-simfoundry-mjcf
 ```
@@ -99,7 +99,7 @@ SimFoundry stages 3–12 re-run on the same frame with real SAM 3 instead of the
 - **Raw 2 s settle:** **4/4** move > 2 cm (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm). File: `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`.
 - Mask IoU: §4. Stage times and spend: §6.
 
-**Command and git SHA** (SimFoundry checkout @ `8aef5cb` (our local patches on upstream `9e34ebe`); `facebook/sam3` @ `3c879f39`): `data-engine-SOL` @ `af7c6c3 (runner), 5c9dd3a (MuJoCo/IoU)`.
+**Command and git SHA** (SimFoundry checkout @ `8aef5cb` (our local patches on upstream `9e34ebe`); `facebook/sam3` @ `3c879f39`): `data-engine-SOL` @ `ee35bc0 (runner), a27724a (MuJoCo/IoU)`.
 ```bash
 SCENE=clip_A_task_sam3 SEGMENTER=sam3 SPEND_CAP=3.00 bash probes/a_recon_stages.sh runs/a-recon-sam3 "3 4 5 6 7 8 10 11 12" s3_ground.img_idx=2 s3_ground.floor_threshold=0.3 's3_ground.floor_categories=[counter]' s5_scene.end_iter=6 s5_scene.boundary_proportion=null "s5_scene.force_categories=[spatula,colander,wok,dish rack,cutting board,rice cooker]"
 ```
@@ -137,7 +137,7 @@ File: `runs/r2-swap-board/swap.json`
 
 Figure: `figures/t2_board_swap.jpg`. Video: `videos/t2_board_swap_oblique.mp4`.
 
-**Command and git SHA:** `data-engine-SOL` @ `1bfca44`.
+**Command and git SHA:** `data-engine-SOL` @ `d302819`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/r2_swap.py --run runs/r1-simfoundry-mjcf --iter iter_4 --category cutting_board --model cutting_board_12 --out runs/r2-swap-board
 ```
@@ -184,7 +184,7 @@ Files: `runs/r3-env/<scene>/raw/settle.json`, `causes.json` (`probes/r3_causes.p
 
 ![Settle with the fitted environment. Top left: §1 plane-only scene after 2 s. Top right: with environment, before. Bottom left: with environment, after 2 s. Bottom right: oblique view, after.](figures/t1b_settle_with_environment.jpg)
 
-**Command and git SHA**: `data-engine-SOL` @ `8ec1cd5`.
+**Command and git SHA**: `data-engine-SOL` @ `ad34c6b`.
 ```bash
 cd ~/vla-recon/repos/SimFoundry && ~/miniforge3/envs/simfoundry/bin/python ~/Desktop/data-engine-SOL/probes/r3_env_masks.py --frame Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --out ~/Desktop/data-engine-SOL/runs/r3-env
 ```
@@ -239,7 +239,7 @@ Files: `runs/r4-compare/simfoundry_iou.json`, `runs/r4-compare/simfoundry_sam3_i
 
 **Settling** (identical MuJoCo settings, §1 raw variant): SimFoundry stand-in 5/6 objects move more than 2 cm; real SAM 3 **4/4** (board 28.6 cm / 74°, rice cooker 17.8 cm / 101°, colander 7.4 cm, rack 3.2 cm; `runs/r1-simfoundry-sam3-mjcf/raw/settle.json`). No object leaves the support (an infinite plane cannot be left). As before, the board leans on a wall in the frame and falls flat without one.
 
-**Command and git SHA**: `data-engine-SOL` @ `0c73bcc (reference masks, stand-in IoU), 5c9dd3a (SAM 3 IoU)`.
+**Command and git SHA**: `data-engine-SOL` @ `85009a7 (reference masks, stand-in IoU), a27724a (SAM 3 IoU)`.
 ```bash
 ~/miniforge3/envs/simfoundry/bin/python probes/r4_ref_masks.py --frame ~/vla-recon/repos/SimFoundry/Data/clip_A_task/s1_video/frames_subsampled_15/frame_0047.png --out runs/r4-compare
 ```
@@ -297,7 +297,7 @@ Files: `runs/d1-<lab>-<scale>[-<grip>]/replay.json`, `replay_real_vs_sim.mp4` (r
 
 **Cost:** 4 SimFoundry runs (2 redos), 18 Gemini image calls, **$2.49**. Text: 14 Qwen3-VL calls, $0. Stage time 270 / 665 / 599 / 358 s. Proposed fixes, in order: metric depth, per-object alignment, a stronger gripper model. The first two were done next (5b).
 
-**Command and git SHA** (SimFoundry checkout @ `a0d9752` (Qwen3-VL text backend); episodes downloaded over HTTPS from `gs://gresearch/robotics/droid_raw/1.0.1/`): `data-engine-SOL` @ `27ef202 (runner, d0, d1), 2c9b145 (d1 binary grip)`.
+**Command and git SHA** (SimFoundry checkout @ `a0d9752` (Qwen3-VL text backend); episodes downloaded over HTTPS from `gs://gresearch/robotics/droid_raw/1.0.1/`): `data-engine-SOL` @ `650f392 (runner, d0, d1), a5729e2 (d1 binary grip)`.
 ```bash
 export SIMFOUNDRY_VLM_BACKEND=qwen3vl SIMFOUNDRY_QWEN_MAX_GPU_GIB=14
 ```
@@ -366,7 +366,7 @@ Files: `runs/d1-PennPAL-stereo-{binary,position}/replay.json`, `replay_real_vs_s
 - **Next:** a force-limited gripper drive and/or a weld-on-contact grasp check. Report success both with and without it, so grasp physics and reconstruction stay separate.
 - **RAIL was not re-run:** its stereo exists only as ZED `.svo` files, which need the ZED SDK (a system install with sudo). Another stereo-MP4 episode (e.g. GuptaLab 2023-05-19) could replace it.
 
-**Command and git SHA** (FoundationStereo checkpoint `23-51-11` from SimFoundry `deps/`): `data-engine-SOL` @ `a8b5189 (d2a, d2b, d2c), ec0e5b5 (30 cm table)`.
+**Command and git SHA** (FoundationStereo checkpoint `23-51-11` from SimFoundry `deps/`): `data-engine-SOL` @ `af6e507 (d2a, d2b, d2c), 49c2fda (30 cm table)`.
 ```bash
 ~/miniforge3/envs/simfoundry/bin/python probes/d2a_stereo_depth.py --episode-dir ~/vla-recon/droid/PennPAL --karlp ~/vla-recon/droid/karlp --frames 0,57,70 --out runs/d2-stereo-PennPAL
 ```
@@ -415,7 +415,7 @@ Files: `runs/d1w-*/replay.json` (assisted), `runs/d1-PennPAL-stereo-*` (unassist
 - **Unassisted, still 0/2:** that is the gripper-physics gap.
 - RAIL needs stereo (the ZED SDK) before this test means anything for it.
 
-**Command and git SHA**: `data-engine-SOL` @ `ec0e5b5`.
+**Command and git SHA**: `data-engine-SOL` @ `49c2fda`.
 ```bash
 ~/miniconda3/envs/ie/bin/python probes/d1_droid_replay.py <same arguments as in 5a / 5b> --assist weld --out runs/d1w-<episode>-<scene>-<grip>
 ```
@@ -445,7 +445,7 @@ Files: `runs/d1w-*/replay.json` (assisted), `runs/d1-PennPAL-stereo-*` (unassist
 
 **Image editing → no open option without a license decision.** SimFoundry's only non-Gemini, non-OpenAI option is FLUX.1-Kontext-dev (`flux`, CPU offload supported), which is gated under a non-commercial license. With Qwen for text and Gemini for images, a scene still costs ≈ $1.24–1.79.
 
-**Command and git SHA** (SimFoundry checkout @ `414f7bb`; `Qwen/Qwen3-VL-8B-Instruct` @ `0c351dd`): `data-engine-SOL` @ `56eb5d8`.
+**Command and git SHA** (SimFoundry checkout @ `414f7bb`; `Qwen/Qwen3-VL-8B-Instruct` @ `0c351dd`): `data-engine-SOL` @ `63e4801`.
 ```bash
 cd ~/vla-recon/repos/SimFoundry && ~/miniforge3/envs/simfoundry/bin/python ~/Desktop/data-engine-SOL/probes/q1_qwen_vs_gemini.py --gemini-cache ~/Desktop/data-engine-SOL/runs/a-recon-sam3/gemini_cache/gemini --scene-dir Data/clip_A_task_sam3 --out ~/Desktop/data-engine-SOL/runs/q1-qwen-vs-gemini
 ```
