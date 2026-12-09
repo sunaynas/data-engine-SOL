@@ -23,10 +23,11 @@ SPY=~/miniforge3/envs/simfoundry/bin/python
 mkdir -p "$RUN"
 export SCENE VIDEO SEGMENTER=sam3 SPEND_CAP=0 SIMFOUNDRY_VLM_BACKEND=qwen3vl SIMFOUNDRY_QWEN_MAX_GPU_GIB=2 \
   SIMFOUNDRY_FLUX_OFFLOAD=group SIMFOUNDRY_FLUX_OFFLOAD_TYPE=leaf_level
-COMMON=(s3_ground.img_idx=auto s3_ground.frame_selection.mode=heuristic s5_scene.removal_model=flux
+COMMON=(s3_ground.img_idx=${IMG_IDX:-auto} s3_ground.frame_selection.mode=heuristic s5_scene.removal_model=flux
         s6_upsample.model=flux s5_scene.min_valid_pixel_prop=0.15 s6_upsample.include_invalid=false)
 # include_invalid=false: real2sim_cfg.yaml ships include_invalid: true, which makes stage 6 process objects stage 5
 # marked invalid, i.e. the 0.15 threshold has no effect without it (found Dec 3, §6h).
+# IMG_IDX (B5): force the frame index instead of SimFoundry's heuristic (default auto)
 FROM=${FROM:-3}  # resume: 3 (all), 5, 6, 7 or pipe; earlier steps are read back from <run_dir>/frame.txt
 
 stages() {  # stages "<ids>" [extra overrides]: one stage at a time, each after gpu_wait.sh; stop on a failure
@@ -42,7 +43,7 @@ stages() {  # stages "<ids>" [extra overrides]: one stage at a time, each after 
 if [[ $FROM == 3 ]]; then
   stages "3 4"
   SEL="$SF/Data/$SCENE/s3_ground/frame_selection.json"
-  IDX=$($SPY -c "import json;print(json.load(open('$SEL'))['selected_idx'])")
+  if [[ -n "${IMG_IDX:-}" ]]; then IDX=$IMG_IDX; else IDX=$($SPY -c "import json;print(json.load(open('$SEL'))['selected_idx'])"); fi
   FRAME=$(ls "$SF/Data/$SCENE/s1_video/frames_subsampled_15/"*.png | sort | sed -n "$((IDX + 1))p")
   echo "frame idx=$IDX $FRAME" | tee "$RUN/frame.txt"
   cd "$SF"
