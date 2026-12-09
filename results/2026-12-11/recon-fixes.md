@@ -250,3 +250,28 @@ site is no longer above the objects (−2.8 to +0.1 cm from the top; IRIS pen +1
 placed that centre so the camera-facing surface of the *tipped* mesh matched the stereo points; once upright, the
 facing surface is somewhere else. F8: after F7, rerun the same translation-only ICP (F1's) between the object's stereo
 points and the camera-facing half of the rotated, scaled mesh; then F6 and F5 as before. **c11 = c10 + F8.**
+
+## c11 (F4–F8) result
+`probes/f_c11.sh`; tables `runs/fix/table_c11_{eye,auto}.md` (auto = eye on every cell). **Plain 0 of 8; with the
+assist 1 of 8** (GuptaLab 10:59: the orange cube is carried and released on the green cube).
+- **F8's hypothesis is refuted.** The refit moves objects only 0.1–1.3 cm (≤ 0.3 cm along the ray), so the cups'
+  5.9 cm along-ray offset is not the fit centre being left behind by F7. Grasp distances change by ≤ 1.7 cm (IRIS
+  6.6 → 4.9; others ± 0.3).
+- **The one success is fragile:** in c10 the same replay carried the cube and released it outside the target; in
+  c11 a 0.1 cm shift of the target puts the release inside. It counts by the rule, but it is a near-miss tipping over,
+  not a robust gain. It uses the assist (weld) after the pads close on the cube; plain, the cube slips (lift 0.4 cm).
+
+## Where this leaves the stereo path (c8 → c11, same 8 episodes, by eye)
+| | c8 (F1) | c11 (F1 + F4–F8) |
+|---|---|---|
+| success plain / assist | 0 / 0 of 8 | 0 / **1** of 8 |
+| intact scenes in which the pads touch and lift the object | 1 of 5 | **4 of 5** |
+| plain carry ≥ 2 cm (no assist) | 0 | **1** (AUTOLab 12:38, 11.8 cm, released 7 cm outside) |
+| target moved in the settle (median) | 2.4 cm | **0.0–0.5 cm** (pens excepted) |
+| median grip-site-to-COM distance at the grasp | 6.6 cm | **3.9 cm** |
+
+**What still fails:** (1) the cups sit ~6 cm farther along the camera ray than where the real gripper closed. A cup's
+wall is ~3.5 cm from its centre, so part of this is the metric, not an error (the AUTOLab 12:38 grasp works). But the
+containers are also placed off by about this much: the carried objects land 7 cm outside them. Cause still not found.
+(2) The cubes still slide 0.7–2.9 cm before the grasp. (3) Thin pens (48 and 88 stereo points) are still badly
+placed, and ILIAD's is still launched. (4) The held-out test could not run (CLVR, stage 3).

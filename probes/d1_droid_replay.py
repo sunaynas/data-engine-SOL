@@ -76,7 +76,8 @@ def scale_spec(spec, s):
         o["diaginertia"] = (np.asarray(o["diaginertia"]) * s ** 5).tolist()
         # visual_scale multiplies (before Dec 8 it was overwritten with s: the drawn mesh lost the per-object snap
         # scale; colliders were scaled correctly, so physics was unaffected)
-        o["visual_scale"] = (o.get("visual_scale") or 1.0) * s
+        vs = o.get("visual_scale") or 1.0  # scalar, or per-axis since F6 (Dec 9)
+        o["visual_scale"] = vs * s if np.isscalar(vs) else (np.asarray(vs) * s).tolist()
         for h in o["hulls"]:
             h["scale"] = (np.asarray(h["scale"]) * s).tolist()
         for bx in o.get("collision_boxes", []):  # f5_proxies boxes: object-frame pos and half sizes

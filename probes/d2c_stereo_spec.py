@@ -90,6 +90,11 @@ def main():
                     "stereo_fit.json) instead of stopping; bodies are renumbered o0, o1, ... in --objects order of index")
     ap.add_argument("--snap-scale", choices=["free", "depth"], default="free",
                     help="free: ICP also fits scale (A5); depth: scale = stereo/mono depth ratio only, ICP fits translation (F1)")
+    ap.add_argument("--assembly", choices=["level", "plane", "plane_rest", "plane_rest_refit"], default="level",
+                    help="level: level table box at the median table height, objects only lifted (A5); plane: F4-F6 "
+                         "(table box in the measured plane, objects rest on it, height along the normal from stereo); plane_rest: "
+                         "also F7 (each object turned onto its nearest large convex-hull face); plane_rest_refit: also F8 (translation "
+                         "ICP redone after F7)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -112,7 +117,7 @@ def main():
 
     w2c_sf = np.linalg.inv(np.asarray(spec["cam2world"]))
     fit = {"stereo": str(args.stereo), "baseline_m": st["baseline_m"], "depth_scale": args.depth_scale,
-           "snap_scale": args.snap_scale, "objects": {}}
+           "snap_scale": args.snap_scale, "assembly": args.assembly, "objects": {}}
 
     # 3) table in the base frame
     Pt_c = backproject(depth, binary_erosion(mask_at_depth_res("table"), iterations=2), K)
@@ -126,8 +131,14 @@ def main():
     ctr, half, ang = min_area_rect(Pt[tidx, :2])
     top = float(np.median(Pt[tidx, 2]))
     Rz = np.array([[np.cos(ang), -np.sin(ang), 0], [np.sin(ang), np.cos(ang), 0], [0, 0, 1]])
-    supports = [{"name": "table", "xml": box_xml("table", [ctr[0], ctr[1], top - args.thick / 2], Rz,
-                                                 [half[0], half[1], args.thick / 2], "0.45 0.5 0.5 1")}]
+    if args.assembly.startswith("plane"):  # F4: the box's top face lies in the measured plane n.p + d = 0
+        top = float(-(n[0] * ctr[0] + n[1] * ctr[1] + d) / n[2])  # plane height above the patch centre
+        p_top = np.array([ctr[0], ctr[1], top])
+        supports = [{"name": "table", "xml": box_xml("table", p_top - n * args.thick / 2, rot_between(np.array([0, 0, 1.0]), n) @ Rz,
+                                                     [half[0], half[1], args.thick / 2], "0.45 0.5 0.5 1")}]
+    else:
+        supports = [{"name": "table", "xml": box_xml("table", [ctr[0], ctr[1], top - args.thick / 2], Rz,
+                                                     [half[0], half[1], args.thick / 2], "0.45 0.5 0.5 1")}]
     fit["table"] = {"n_inliers": int(len(tidx)), "top_z_base_m": round(top, 4), "rms_m": round(rms, 4),
                     "tilt_from_base_z_deg": round(float(np.degrees(np.arccos(abs(n[2])))), 2),
                     "size_m": np.round(2 * half, 3).tolist(), "center_xy_base_m": np.round(ctr, 3).tolist()}
@@ -176,14 +187,66 @@ def main():
         o["visual_scale"] = s_total
         for h in o["hulls"]:
             h["scale"] = (np.asarray(h["scale"]) * s_total).tolist()
-        # start gap to the table: lowest visual vertex vs table top. An object that starts below the table top is lifted
-        # onto it (stereo sees its top surface; a bottom below the table is mesh-shape error), and the lift is recorded.
-        v = (mesh.vertices * s_total) @ R_base.T + c_base
-        gap = float(v[:, 2].min() - top)
-        lift = max(0.0, -gap)
-        c_base = c_base + np.array([0, 0, lift])
-        o["init_pos"] = c_base.tolist()
-        v = v + np.array([0, 0, lift])
+        f6 = {}
+        if args.assembly.startswith("plane_rest"):
+            # F7: turn the object about its centre onto the convex-hull face (area >= 10 % of the largest) nearest down
+            hull = (mesh.copy().apply_scale(s_total)).convex_hull
+            areas = np.array([hull.area_faces[fc].sum() for fc in hull.facets])
+            big = np.flatnonzero(areas >= 0.1 * areas.max())
+            Nb = hull.facets_normal[big] @ R_base.T
+            k7 = int(big[np.argmax(Nb @ -n)]); nk = hull.facets_normal[k7] @ R_base.T
+            Rfix = rot_between(nk, -n)
+            cen = (mesh.centroid * s_total) @ R_base.T + c_base
+            c_base = cen + Rfix @ (c_base - cen)
+            R_base = Rfix @ R_base
+            o["init_pos"] = c_base.tolist(); o["init_quat_wxyz"] = R_to_quat(R_base)
+            f6["f7_rotation_deg"] = round(float(np.degrees(np.arccos(np.clip(nk @ -n, -1, 1)))), 1)
+            f6["f7_face_area_share"] = round(float(areas[k7] / areas.max()), 3)
+            if args.assembly == "plane_rest_refit":  # F8: translation-only ICP again with the turned mesh
+                b2c = np.linalg.inv(c2b)
+                Mb = (pts * s_total) @ R_base.T + c_base
+                Mc2 = Mb @ b2c[:3, :3].T + b2c[:3, 3]
+                Nc2 = (nrm @ R_base.T) @ b2c[:3, :3].T
+                fac2 = np.einsum("ij,ij->i", Nc2, Mc2) < 0
+                _, t8, rms8 = icp_scale_translation(P, Mc2[fac2], fix_scale=True)
+                c_base = c_base + c2b[:3, :3] @ t8
+                o["init_pos"] = c_base.tolist()
+                f6["f8_shift_cm"] = round(100 * float(np.linalg.norm(t8)), 2)
+                f6["f8_shift_along_ray_cm"] = round(100 * float(t8 @ (Mc2[fac2].mean(0) / np.linalg.norm(Mc2[fac2].mean(0)))), 2)
+                f6["f8_icp_rms_m"] = round(rms8, 4)
+        if args.assembly.startswith("plane"):
+            # F6: height along the plane normal from stereo (95th percentile of the object's points above the plane),
+            # by scaling the mesh along its local axis closest to the normal (if within 15 deg)
+            hp = lambda X: (X - p_top) @ n
+            h_sim = float(np.ptp(hp((mesh.vertices * s_total) @ R_base.T + c_base)))
+            h_st = float(np.quantile(hp(P @ c2b[:3, :3].T + c2b[:3, 3]), 0.95))
+            cosv = np.abs(R_base.T @ n); j = int(np.argmax(cosv)); ang_j = float(np.degrees(np.arccos(min(1.0, cosv[j]))))
+            fh = h_st / h_sim if ang_j <= 15 and h_sim > 0 else 1.0
+            e = np.ones(3); e[j] = fh
+            o["visual_scale"] = (s_total * e).tolist()
+            for h in o["hulls"]:
+                h["scale"] = (np.asarray(h["scale"]) * e).tolist()
+            o["inertial_pos"] = (np.asarray(o["inertial_pos"]) * e).tolist()
+            o["mass"] = o["mass"] * fh
+            o["diaginertia"] = (np.asarray(o["diaginertia"]) * fh).tolist()  # approximate (rule F6)
+            f6 = {**f6, "f6_height_sim_m": round(h_sim, 4), "f6_height_stereo_m": round(h_st, 4), "f6_axis": j,
+                  "f6_axis_to_normal_deg": round(ang_j, 1), "f6_height_factor": round(fh, 4)}
+            # F5: rest on the plane: move along the normal so the lowest point lies on it (down as well as up)
+            v = (mesh.vertices * s_total * e) @ R_base.T + c_base
+            gap = float(hp(v).min())
+            lift = -gap
+            c_base = c_base - n * gap
+            o["init_pos"] = c_base.tolist()
+            v = v - n * gap
+        else:
+            # start gap to the table: lowest visual vertex vs table top. An object that starts below the table top is lifted
+            # onto it (stereo sees its top surface; a bottom below the table is mesh-shape error), and the lift is recorded.
+            v = (mesh.vertices * s_total) @ R_base.T + c_base
+            gap = float(v[:, 2].min() - top)
+            lift = max(0.0, -gap)
+            c_base = c_base + np.array([0, 0, lift])
+            o["init_pos"] = c_base.tolist()
+            v = v + np.array([0, 0, lift])
         fit["objects"][body] = {
             "label": o["label"], "mask": objmap[body], "n_stereo_pts": int(len(P)), "n_mesh_pts_facing": int(len(M)),
             "scale_total": round(s_total, 4), "scale_init_depth_ratio": round(s0, 4), "scale_icp": round(s, 4),
@@ -193,7 +256,8 @@ def main():
             "aligned_centre_cam_m": np.round(c_cam, 4).tolist(),
             "size_sorted_m": np.round(np.sort(np.ptp(v, axis=0))[::-1], 4).tolist(),
             "lowest_point_above_table_before_lift_m": round(gap, 4), "lift_applied_m": round(lift, 4),
-            "lowest_point_above_table_m": round(float(v[:, 2].min() - top), 4)}
+            "lowest_point_above_table_m": round(float(v[:, 2].min() - top), 4) if args.assembly == "level"
+            else round(float(((v - p_top) @ n).min()), 4), **f6}
     (args.out / "scene_spec.json").write_text(json.dumps(out, indent=1))
     (args.out / "stereo_fit.json").write_text(json.dumps(fit, indent=1))
     print(json.dumps(fit, indent=1))
