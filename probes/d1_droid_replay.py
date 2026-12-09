@@ -191,13 +191,19 @@ def names(m, objtype, n):
 
 
 def body_hull_box(m, d, b):
-    """world AABB of a body's collision hull vertices."""
+    """world AABB of a body's colliding geoms: mesh hull vertices and box corners."""
     pts = []
+    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float)
     for g in range(m.ngeom):
-        if m.geom_bodyid[g] != b or m.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH or m.geom_contype[g] == 0:
+        if m.geom_bodyid[g] != b or m.geom_contype[g] == 0:
             continue
-        mid = m.geom_dataid[g]
-        v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            mid = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[mid]: m.mesh_vertadr[mid] + m.mesh_vertnum[mid]]
+        elif m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
+            v = corners * m.geom_size[g]
+        else:
+            continue
         pts.append(v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])
     p = np.concatenate(pts)
     return p.min(0), p.max(0)

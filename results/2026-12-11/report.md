@@ -390,6 +390,56 @@ closing axis the pads still do not get around it (A3). Friction and mass are not
 - Measures: collider extent past the visual surface (mean / max mm), deepest overlap at start, objects moving > 2 cm,
   reference IoU after the settle; PennPAL replay success.
 
+### B2 results (partial: EPIC 1096 seeds 0 and 1, PennPAL; seed 2 and clip B queued). Code `6b8b316` + this commit
+**Qwen's choices** (one greedy call per object; 18 s / 17 s / 9 s, whole-card peak 17.6–17.8 GB, no other user):
+
+| scene | strainer | pan | dish rack | rice cooker | trash bag |
+|---|---|---|---|---|---|
+| EPIC 1096 seed 0 | open up | **open down** | open up | open up | open up |
+| EPIC 1096 seed 1 | open up | **open down** | open up | open up | solid |
+
+PennPAL: plate → **thin_plate**, roll of tape → **ring**. Reasons quoted in `data/b2_choices_*.json`. "pan … upside down,
+covering the wok" (seed 0) is how the reconstruction posed it, not the real scene (an upright wok). "Rice cooker: open
+top" is wrong (it has a lid). Seed 0 and seed 1 differ only on the trash bag.
+
+**EPIC 1096** (start = after the placement search; settle 2 s; IoU vs the 5 reference masks, as in B3):
+
+| | seed 0: default rule | seed 0: **VLM** | seed 1: default rule | seed 1: **VLM** |
+|---|---|---|---|---|
+| mean IoU at start / after settle | 0.448 / 0.442 | 0.408 / 0.404 | 0.407 / 0.248 | 0.378 / 0.342 |
+| per object after settle: colander, wok, rack, cooker | .636 .502 .226 .846 | .436 .494 .239 .849 | .037 .061 .207 .936 | .515 .001 .246 .949 |
+| deepest overlap at start | 1.8 mm | 1.3 mm | 0.0 mm | 0.2 mm |
+| objects moved > 2 cm | 0 of 5 | 0 of 5 | 2 of 5 | 3 of 5 |
+| collider past the visual surface, mean mm: strainer / pan / rack / cooker / bag | 46 / 3 / 28 / 2 / 1 | 46 / 26 / 28 / 17 / 8 | 10 / 2 / 7 / 2 / 1 | 33 / 18 / 22 / 17 / 1 |
+| same, max mm | 141 / 28 / 149 / 20 / 4 | 141 / 81 / 149 / 71 / 29 | 48 / 10 / 56 / 20 / 4 | 96 / 54 / 80 / 73 / 4 |
+
+- The default rule already makes open trays where the mesh has a cavity (seed 0: strainer and rack), so on seed 0 the
+  VLM changes only the pan, cooker and bag. The tray is built from the object's box, so it sits **up to 7–8 cm outside
+  the visual mesh** on round objects (the pan, cooker); a convex hull sits within 2–3 cm. Mean IoU is lower with the
+  VLM's choices on both seeds at the start (−0.04, −0.03). After the settle it is lower on seed 0 (−0.04) and higher on
+  seed 1 (+0.09): there the colander stays put (0.515 vs 0.037) but the wok slides off (0.001).
+- Two seeds, opposite signs after the settle: no evidence the choices help in this scene.
+
+**PennPAL replays** (§4b jaw, roll 45, plain at 20 / 30 / 40 N; with assist the same three). Three collider sets for the
+same two objects: CoACD hulls (what A1–A5 use; plate 22 parts, tape 20), the default rule (plate → 5-box tray, tape →
+one convex hull) and the VLM's (plate → one thin box, tape → 12-sector ring):
+
+| scene | CoACD (A1–A5) | default rule | **VLM choices** |
+|---|---|---|---|
+| demo-calibrated stereo, `--scale grasp` | SSS / SSS | ... / ... | **SSS / SSS** |
+| robot-referenced stereo, s = 1 | ... / SSS | ... / ... | **... / SSS** |
+
+Collider past the visual surface (mean / max mm): CoACD plate 1.8 / 6.3, tape 2.1 / 9.8; rule tray 13.5 / 50.4, tape
+hull 3.9 / 36.8; VLM thin box 14.1 / 50.5, ring 1.6 / 10.2.
+- **The single hull fails 12 of 12, even with assist.** It fills the tape's hole. In the demo one finger goes down into
+  that hole, so in sim it lands on the hull and shoves the tape 13 cm aside before the grasp (7.4 cm from the grip site
+  at the grasp step). Both pads never touch together, so the assist never engages either
+  (`videos/b2_PennPAL_single_hull_tape_pushed.mp4`).
+- The VLM's ring restores what the CoACD hulls already do: the same results in both scenes. The thin-box plate is fine
+  as a target (the tape's centre lands within its box).
+- To support the replay check, the container's box now includes box colliders as well as meshes
+  (`d1_droid_replay.py`). Regression: the CoACD PennPAL replay at 30 N is unchanged in every field.
+
 ## B1. Seed spread by stage: setup
 Patch to SimFoundry (local `be61fc8`): `s6_upsample.seed`, `s7_mesh.seed`, `s8_pose.seed`, each defaulting to the
 global `seed`. **Two findings while patching:**
