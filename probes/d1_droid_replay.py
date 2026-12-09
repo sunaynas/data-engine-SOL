@@ -422,6 +422,7 @@ def main():
     grab(0)
 
     grip_log, vmax, fbuf, pad_mu = [], [0.0], np.zeros(6), [None]
+    any_touch = [0]  # A5: substeps with at least one pad touching the object (failure mode "never touched")
 
     def finger_force(body):
         """summed contact normal force (N) of the left and right finger geoms on `body`."""
@@ -448,6 +449,8 @@ def main():
             f_side = finger_force(bo)
             if f_side[0] > 0 and f_side[1] > 0:
                 grip_log.append((k, f_side[0], f_side[1]))
+            if f_side[0] > 0 or f_side[1] > 0:
+                any_touch[0] += 1
             vmax[0] = max(vmax[0], float(np.linalg.norm(d.cvel[bo][3:])))
         obj_traj.append(d.xipos[bo].copy())
         site_traj.append(d.site_xpos[grip_site].copy())
@@ -481,6 +484,7 @@ def main():
         "centroid_in_container_xy": inside_xy, "centroid_in_container_z": inside_z,
         "success": inside_xy and inside_z,
         "gripper": gripper,
+        "n_substeps_any_pad_touching": any_touch[0],
         "grip_force_N": None if not grip_log else {
             "n_substeps_both_fingers_touching": len(grip_log), "first_step": int(grip_log[0][0]), "last_step": int(grip_log[-1][0]),
             "median_per_finger": round(float(np.median([min(a, b) for _, a, b in grip_log])), 1),
