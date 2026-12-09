@@ -311,3 +311,14 @@ at release, moved objects against the site at grasp.
   A random placement error would not do that. Candidates: a small yaw in the camera-to-base calibration, or a sideways
   offset in the grip-site yardstick. Neither has been tested; it needs its own rule. The carried objects land 7 cm
   outside the containers because errors add up: the container is off about 3.5 cm sideways, plus the grasp offset on the cup.
+
+## The sideways bias: rule (fixed Dec 9, before running these fits; the 10 errors above were already seen)
+Same 10 errors (5 c11 scenes, object at grasp, container at release; horizontal error = sim centre − real grip site).
+- **Model Y (calibration yaw about the camera):** error ≈ θ × (z-axis × (point − camera)), horizontal; one θ fitted
+  by least squares. Predicts sideways error proportional to horizontal range from the camera.
+- **Model G (yardstick offset fixed in the gripper):** error ≈ R_gripper(step) · c, one constant 3-vector c in the
+  gripper frame (least squares), horizontal part compared.
+- **Model B (constant offset in the base frame)**, as a baseline: one constant horizontal 2-vector.
+Score = rms of the horizontal residual (all 10 points, x and y), vs rms with no model. A model **explains** the bias if
+it cuts rms by ≥ 30 % and beats the other two by ≥ 20 %; otherwise inconclusive with n = 10. Leave-one-scene-out rms is
+reported too (a model that only wins in-sample does not count). No scene is rebuilt from these fits.
