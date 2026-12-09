@@ -143,3 +143,52 @@ For every by-eye replay of c3 / c8 / c4 (plain) whose scene did not break, at th
 6. **Check on the yardstick:** the recorded-EE-to-grip-site offset must be constant over the episode (spread over steps);
    if it is not, the replayed gripper is not where the real one was and 3 is not a reconstruction error.
 The recorded gripper pose is used only to measure, as in A2; nothing is changed in any scene.
+
+## Where the remaining stereo error comes from: results
+Scripts `probes/f_error_breakdown.py` (13 intact stereo replays, by eye; `runs/fix/error_breakdown.json`),
+`probes/f_table_height.py` (`runs/fix/table_height.json`), diagnostic replays `runs/fix/diag_creep/`,
+`runs/fix/diag_video/`. CPU only.
+
+**The yardstick holds.** Recorded end-effector to sim grip site: 14.4–14.5 cm, spread 0.0 cm over every episode, so the
+sim gripper is exactly where the real one was. In the image the sim matches the real scene: at the grasp step the sim
+fingers are over the right object in the same place as the real gripper (`figures/fix_real_vs_sim_grasp.jpg`: AUTOLab
+12:46:55 and GuptaLab 10:59:41, step 0 and the grasp step, real | sim). **The remaining error is not where the object
+is in the image: it is how high the object is, and how it moves once physics starts.**
+
+Per target object, F1 stereo scenes (cm):
+
+| episode | total | settle: drop / slide | slide before the grasp | static (along ray / sideways / vertical) | grip site above the object's top at the grasp | box top below the measured table under the object | object height: sim / stereo-measured top above the table |
+|---|---|---|---|---|---|---|---|
+| GuptaLab 10:59 (cube) | 6.6 | 2.2 / 1.5 | **2.1** | 2.5 (2.0 / 1.2 / 0.8) | **1.8** | 0.9 | 3.9 / 4.1 |
+| GuptaLab 11:02 (cube) | 4.3 | 2.4 / 0.9 | **2.6** | 1.8 (0.5 / 1.7 / 0.3) | **0.9** | 1.4 | 3.6 / 4.2 |
+| IRIS (pen) | 4.8 | 2.2 / 1.0 | 1.0 | 4.1 (−0.1 / 4.1 / 0.1) | **0.8** | 0.3 | 4.2 / 1.9 |
+| AUTOLab 12:38 (cup) | 7.0 | 1.7 / 1.6 | 0.0 | 6.8 (5.6 / 3.8 / 1.1) | **1.0** | 0.3 | 7.6 / 8.1 |
+| AUTOLab 12:46 (cup) | 6.9 | 3.6 / 0.3 | 0.0 | 5.8 (5.3 / 0.8 / −2.2) | **1.3** | 0.3 | **5.2 / 8.3** |
+
+**What this says:**
+1. **The fingers close above every object** (0.8–1.8 cm above its top in all 5). The objects end up too low:
+   - **Floating start, then a drop.** Stereo sees only the top of an object, so the snap leaves its mesh bottom
+     0.1–3.3 cm above the table, and it falls 0.8–3.6 cm in the settle.
+   - **The table box is too low under the objects.** The measured table is tilted 1–3° in the robot base frame, and
+     d2c builds a level box at the median height of all table points, so under the objects its top is 0.3–1.4 cm
+     below the real surface.
+   - **Objects can be too short.** The mono mesh × the depth ratio (F1) gives AUTOLab 12:46's cup a height of
+     5.2 cm, where stereo sees its rim 8.3 cm above the table. The other objects are within 0.6 cm (except IRIS's
+     pen, which stereo barely sees: 48 points).
+2. **The cubes slide 2.1–2.6 cm on the table before the arm arrives**, steadily from step 0, while the gripper is
+   35–60 cm away (the IRIS pen 1.0 cm; the cups 0). Not the other object (11–13 cm away), and not soft-contact creep:
+   MuJoCo's no-slip solver (`--noslip 10`) changes nothing. Object friction 1.0 stops it (GuptaLab 10:59: slide
+   2.1 → 0.1 cm, grasp distance 6.6 → 4.9 cm), so some sideways force of nearly 0.8 × its weight acts on it.
+   Cause not found. It matches the table tilt so far (3.1° and 3.1° slide, 1.2° slides less, 1.0–1.4° cups do not):
+   the objects are levelled to the 3°-tilted measured table but stand on a level box. One untested hypothesis.
+3. **The cups are 5.3–5.6 cm too far along the camera ray** even though stereo is within 0.6 % on AUTOLab's robot.
+   Part is the grasp point: a jaw closes on a cup's wall, about a radius (3.5 cm here) from its centre. The grip site
+   is still 1.2–2.2 cm outside the cup's half-width horizontally, and 3.5–4.7 cm from its mesh surface.
+4. **What F1 fixed and what it could not.** Object size in the image is now right. Object height, the table under the
+   objects, and the start pose (floating, levelled to a tilted plane) are scene-assembly problems in d2c, not depth.
+
+**Fixes this suggests** (all from the video alone; none uses the demo; not run, each needs a rule first):
+- table = the measured plane (tilted box), or the box top at the plane's height under each object;
+- each object placed resting on that plane at start (no drop);
+- object height from stereo (top above the plane), not from the mono mesh's proportions;
+- then find what drives the cube slide (start with the tilt: level the objects to the box, or tilt the box).
