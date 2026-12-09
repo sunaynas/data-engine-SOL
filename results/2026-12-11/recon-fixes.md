@@ -268,7 +268,7 @@ assist 1 of 8** (GuptaLab 10:59: the orange cube is carried and released on the 
 | intact scenes in which the pads touch and lift the object | 1 of 5 | **4 of 5** |
 | plain carry ≥ 2 cm (no assist) | 0 | **1** (AUTOLab 12:38, 11.8 cm, released 7 cm outside) |
 | target moved in the settle (median) | 2.4 cm | **0.0–0.5 cm** (pens excepted) |
-| median grip-site-to-COM distance at the grasp | 6.6 cm | **3.9 cm** |
+| median grip-site-to-COM distance at the grasp | 6.6 cm | **4.9 cm** |
 
 **What still fails:** (1) the cups sit ~6 cm farther along the camera ray than where the real gripper closed. A cup's
 wall is ~3.5 cm from its centre, so part of this is the metric, not an error (the AUTOLab 12:38 grasp works). But the
