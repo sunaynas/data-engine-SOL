@@ -192,3 +192,26 @@ Per target object, F1 stereo scenes (cm):
 - each object placed resting on that plane at start (no drop);
 - object height from stereo (top above the plane), not from the mono mesh's proportions;
 - then find what drives the cube slide (start with the tilt: level the objects to the box, or tilt the box).
+
+## Scene-assembly fixes F4–F6: rules (fixed Dec 9, before any code for them or any result)
+All three change only how `d2c_stereo_spec.py` assembles the stereo scene (new option `--assembly plane`; the old
+behaviour stays the default, `level`). They use only the stereo frame 0, its masks and the camera calibration: no
+demo, no robot pose. Applied on top of F1 (`--snap-scale depth`).
+- **F4, table = the measured plane.** The table box's top face lies in the RANSAC plane already fitted to the
+  table points (same plane, same patch and size); the box is tilted by the rotation from base z to the plane normal,
+  instead of level at the median height of the points.
+- **F5, objects start resting on the table.** After the fit and the levelling to the plane normal (unchanged), each
+  object is moved along the normal until its lowest mesh point lies on the plane: down as well as up (the old code
+  only lifted objects that started below it). Recorded per object.
+- **F6, object height from stereo.** Stereo height = the 95th percentile of the object's stereo points' height above
+  the plane (stereo sees the top). The mesh is scaled along its own local axis closest to the plane normal by
+  stereo height / mesh height along the normal, in both directions, for every object; mass is scaled by the same
+  factor (inertia approximated the same way). If no local axis is within 15° of the normal, the height is left as is
+  and recorded. Visual mesh and collision hulls get the same per-axis scale.
+- **The cube slide** gets no separate fix: whether it stops with F4 (objects levelled to the plane, standing on a
+  plane-aligned box) is measured.
+
+**Condition c9 = stereo + snap, F1 + F4–F6**, plain and with the assist, auto (F2) and by-eye bodies, on the 7 A5
+episodes with a scene (CLVR: no scene, counted). Same replay settings and success rule as A5; the error breakdown
+above is rerun on c9. Reading: does the grip site still close above the object, does the cube slide stop, and does
+the grasp distance move toward the 0.5 cm tolerance.
