@@ -15,7 +15,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
 | A5 | DROID baseline (~8 episodes) | running: 1 of 8 reconstructed and replayed, episode 2 reconstructing | PennPAL: 0 of 5 conditions (mapping rule picked the wrong "tape"; SAM 3 found no "masking tape", so no stereo). On the right body, mono robot-ref is 7.8 cm off | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
-| B2 | VLM-chosen colliders | partial: EPIC 1096 seeds 0–1 and PennPAL done; seed 2, clip B queued | No gain on EPIC 1096 (IoU −0.04 / +0.09 over two seeds; trays up to 8 cm outside the mesh). PennPAL: ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12 | §B2 |
+| B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
 | B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
@@ -425,35 +425,42 @@ closing axis the pads still do not get around it (A3). Friction and mass are not
 - Measures: collider extent past the visual surface (mean / max mm), deepest overlap at start, objects moving > 2 cm,
   reference IoU after the settle; PennPAL replay success.
 
-### B2 results (partial: EPIC 1096 seeds 0 and 1, PennPAL; seed 2 and clip B queued). Code `150661e`
+### B2 results (done: EPIC 1096 seeds 0–2, clip B, PennPAL). Code `150661e`
 **Qwen's choices** (one greedy call per object; 18 s / 17 s / 9 s, whole-card peak 17.6–17.8 GB, no other user):
 
 | scene | strainer | pan | dish rack | rice cooker | trash bag |
 |---|---|---|---|---|---|
 | EPIC 1096 seed 0 | open up | **open down** | open up | open up | open up |
 | EPIC 1096 seed 1 | open up | **open down** | open up | open up | solid |
+| EPIC 1096 seed 2 | open up | **open down** | open up | open up | open up |
 
 PennPAL: plate → **thin_plate**, roll of tape → **ring**. Reasons quoted in `data/b2_choices_*.json`. "pan … upside down,
 covering the wok" (seed 0) is how the reconstruction posed it, not the real scene (an upright wok). "Rice cooker: open
-top" is wrong (it has a lid). Seed 0 and seed 1 differ only on the trash bag.
+top" is wrong (it has a lid). Over the three seeds only the trash bag changes (seed 1: solid). Clip B: lid → thin_plate, plates →
+thin_plate, gas stove → solid (Qwen 2 calls queued after; all whole-card peaks ≈ 17.6–17.8 GB).
 
 **EPIC 1096** (start = after the placement search; settle 2 s; IoU vs the 5 reference masks, as in B3):
 
-| | seed 0: default rule | seed 0: **VLM** | seed 1: default rule | seed 1: **VLM** |
-|---|---|---|---|---|
-| mean IoU at start / after settle | 0.448 / 0.442 | 0.408 / 0.404 | 0.407 / 0.248 | 0.378 / 0.342 |
-| per object after settle: colander, wok, rack, cooker | .636 .502 .226 .846 | .436 .494 .239 .849 | .037 .061 .207 .936 | .515 .001 .246 .949 |
-| deepest overlap at start | 1.8 mm | 1.3 mm | 0.0 mm | 0.2 mm |
-| objects moved > 2 cm | 0 of 5 | 0 of 5 | 2 of 5 | 3 of 5 |
-| collider past the visual surface, mean mm: strainer / pan / rack / cooker / bag | 46 / 3 / 28 / 2 / 1 | 46 / 26 / 28 / 17 / 8 | 10 / 2 / 7 / 2 / 1 | 33 / 18 / 22 / 17 / 1 |
-| same, max mm | 141 / 28 / 149 / 20 / 4 | 141 / 81 / 149 / 71 / 29 | 48 / 10 / 56 / 20 / 4 | 96 / 54 / 80 / 73 / 4 |
+| | seed 0: rule | seed 0: **VLM** | seed 1: rule | seed 1: **VLM** | seed 2: rule | seed 2: **VLM** |
+|---|---|---|---|---|---|---|
+| mean IoU at start / after settle | 0.448 / 0.442 | 0.408 / 0.404 | 0.407 / 0.248 | 0.378 / 0.342 | 0.430 / 0.381 | 0.424 / 0.431 |
+| per object after settle: colander, wok, rack, cooker | .636 .502 .226 .846 | .436 .494 .239 .849 | .037 .061 .207 .936 | .515 .001 .246 .949 | .235 .645 .351 .675 | .250 .674 .466 .767 |
+| deepest overlap at start | 1.8 mm | 1.3 mm | 0.0 mm | 0.2 mm | 0.0 mm | 0.7 mm |
+| objects moved > 2 cm | 0 of 5 | 0 of 5 | 2 of 5 | 3 of 5 | 1 of 5 | 1 of 5 |
+| collider past the visual surface, mean mm: strainer / pan / rack / cooker / bag | 46 / 3 / 28 / 2 / 1 | 46 / 26 / 28 / 17 / 8 | 10 / 2 / 7 / 2 / 1 | 33 / 18 / 22 / 17 / 1 | 12 / 3 / 24 / 2 / 1 | 33 / 25 / 24 / 19 / 10 |
+| same, max mm | 141 / 28 / 149 / 20 / 4 | 141 / 81 / 149 / 71 / 29 | 48 / 10 / 56 / 20 / 4 | 96 / 54 / 80 / 73 / 4 | 62 / 23 / 99 / 22 / 6 | 85 / 83 / 99 / 73 / 32 |
+
+Clip B (no reference masks, so no IoU): rule vs VLM, deepest overlap 1.3 → 0.0 mm, moved 1 → 0 of 3; collider
+past the visual surface (mean / max mm) lid 0.7 / 2.9 → 1.2 / 7.3, plates 0.6 / 4.8 → 6.9 / 43.2, stove 13.9 / 28.5 →
+15.0 / 27.7.
 
 - The default rule already makes open trays where the mesh has a cavity (seed 0: strainer and rack), so on seed 0 the
   VLM changes only the pan, cooker and bag. The tray is built from the object's box, so it sits **up to 7–8 cm outside
-  the visual mesh** on round objects (the pan, cooker); a convex hull sits within 2–3 cm. Mean IoU is lower with the
-  VLM's choices on both seeds at the start (−0.04, −0.03). After the settle it is lower on seed 0 (−0.04) and higher on
-  seed 1 (+0.09): there the colander stays put (0.515 vs 0.037) but the wok slides off (0.001).
-- Two seeds, opposite signs after the settle: no evidence the choices help in this scene.
+  the visual mesh** on round objects (the pan, cooker); a convex hull sits within 2–3 cm.
+- Mean IoU change, VLM − rule, seeds 0 / 1 / 2: at the start −0.040 / −0.029 / −0.006; after the settle **−0.038 /
+  +0.094 / +0.050** (mean +0.035). Objects moved: 0 / +1 / 0. The after-settle gain comes from objects staying put
+  (seed 1 colander 0.037 → 0.515; seed 2 rack, cooker), at the price of worse starting fits and one object sliding
+  off (seed 1 wok 0.061 → 0.001). Three seeds, one negative: a small, inconsistent gain, not established.
 
 **PennPAL replays** (§4b jaw, roll 45, plain at 20 / 30 / 40 N; with assist the same three). Three collider sets for the
 same two objects: CoACD hulls (what A1–A5 use; plate 22 parts, tape 20), the default rule (plate → 5-box tray, tape →
