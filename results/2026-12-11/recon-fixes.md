@@ -128,3 +128,18 @@ the fact.
 2. DA3's mono error differs between the arm and the table objects (above). Is it depth-dependent (nearer = more wrong)?
    That would decide whether any single scale, from a robot or a prior, can work.
 3. Stage 3 rejects every CLVR view (3 of 3). Relax the tilt threshold, or let it fail and count it?
+
+## Where the remaining stereo error comes from: rule (fixed Dec 9, before computing any of it)
+For every by-eye replay of c3 / c8 / c4 (plain) whose scene did not break, at the grasp step k_g (base frame = world):
+1. **Settle:** object COM after the settle (step 0) − its COM in the spec (`init_pos` + R·`inertial_pos`).
+2. **Pushed before the grasp:** COM at k_g − COM at step 0.
+3. **Static placement error:** spec COM − grip site at k_g, split along the camera ray / sideways / vertical
+   (`a2_decompose.split`, camera = the spec's `cam2world`). 1 + 2 + 3 = the reported grip-site-to-COM distance vector.
+4. **Grasp point vs COM:** the real gripper need not close at the object's COM (a cup's rim is a radius away), so
+   also: distance from the grip site to the nearest point of the object's mesh at k_g (spec pose moved by 1 + 2, no
+   rotation), and whether the grip site lies inside the mesh's oriented box.
+5. **One-sided stereo:** per object, the stereo-point centroid vs the fitted object centre, along the ray (stereo sees
+   only the front surface; the fit should put the centre behind it by about half the object's depth).
+6. **Check on the yardstick:** the recorded-EE-to-grip-site offset must be constant over the episode (spread over steps);
+   if it is not, the replayed gripper is not where the real one was and 3 is not a reconstruction error.
+The recorded gripper pose is used only to measure, as in A2; nothing is changed in any scene.
