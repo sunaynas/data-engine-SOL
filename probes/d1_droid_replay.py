@@ -98,9 +98,12 @@ def grasp_scale(spec, c2b, q_grasp, obj_index):
     return s, p_tip.tolist(), p_obj.tolist()
 
 
-def add_parallel_jaw(child, force_N, friction):
-    """replace nothing: add two coupled sliding pads to robosuite's bare Panda hand (NullGripper), see PJ_* above."""
-    hand = child.body("robot0_right_hand")
+def add_parallel_jaw(child, force_N, friction, mount_roll_deg=0.0):
+    """replace nothing: add two coupled sliding pads to robosuite's bare Panda hand (NullGripper), see PJ_* above.
+    mount_roll_deg: pads mounted on a body rolled about the hand z axis (A1: DROID's 2F-85 sits square to the flange,
+    i.e. +45 deg from robosuite's Franka-hand frame)."""
+    x, y, z, w = R.from_euler("z", mount_roll_deg, degrees=True).as_quat()
+    hand = child.body("robot0_right_hand").add_body(name="gripper0_pj_mount", quat=[w, x, y, z])
     child.site("gripper0_grip_site").pos = [0, 0, 0.145]
     child.site("gripper0_grip_site_cylinder").pos = [0, 0, 0.145]
     joints = []
@@ -130,7 +133,7 @@ def add_parallel_jaw(child, force_N, friction):
 
 
 def build(spec, c2b, K_droid, W_d, H_d, weld_object=None, gripper="robotiq", pj_force=40.0, pj_friction=(1.0, 0.005, 0.0001),
-          arm_gravcomp=False, robot_dz=0.0):
+          arm_gravcomp=False, robot_dz=0.0, mount_roll=0.0):
     W, H = 448 * r1.UP, 252 * r1.UP
     parent = mujoco.MjSpec.from_string(r1.build_xml(spec, W, H))
     c2w = np.asarray(spec["cam2world"])
@@ -140,7 +143,11 @@ def build(spec, c2b, K_droid, W_d, H_d, weld_object=None, gripper="robotiq", pj_
     robot.add_gripper(NullGripper() if gripper == "parallel" else Robotiq85Gripper())
     child = mujoco.MjSpec.from_string(robot.get_xml())
     if gripper == "parallel":
-        add_parallel_jaw(child, pj_force, list(pj_friction))
+        add_parallel_jaw(child, pj_force, list(pj_friction), mount_roll)
+    elif mount_roll:
+        root = next(b for b in child.bodies if b.name == "gripper0_robotiq_85_adapter_link")
+        x, y, z, w = R.from_euler("z", mount_roll, degrees=True).as_quat()
+        root.quat = [w, x, y, z]
     if arm_gravcomp:
         # Fix 4b: the replay sets the arm's qpos every substep; without this, gravity pulls the arm down inside each
         # step and the reset lifts it back, which ratchets a held object out of the grip (bench: 2.7 cm/s steady slip
@@ -223,6 +230,8 @@ def main():
                     "with geom priority 1 so it overrides the other geom's value in every contact (MuJoCo 3.3.1 takes the "
                     "max of the two otherwise; checked)")
     ap.add_argument("--no-video", action="store_true", help="skip rendering (faster sweeps)")
+    ap.add_argument("--mount-roll", type=float, default=0.0, help="gripper mount roll about the hand z axis, deg (A1: 45 "
+                    "= DROID's 2F-85 square to the flange; 0 = robosuite's Franka-hand mount, used before Dec 8)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -251,7 +260,7 @@ def main():
                                            np.array([float(x) for x in args.shift_object.split()])).tolist()
     m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"], gripper=args.gripper,
                          pj_force=args.pj_force, pj_friction=[float(x) for x in args.pj_friction.split()],
-                         arm_gravcomp=args.arm_gravcomp, robot_dz=-args.shift_scene_z)
+                         arm_gravcomp=args.arm_gravcomp, robot_dz=-args.shift_scene_z, mount_roll=args.mount_roll)
     (args.out / "model.xml").write_text(xml)
     an0 = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
     PJ = args.gripper == "parallel"
@@ -264,6 +273,7 @@ def main():
                "pad_geoms": [gn0[g] for g in pads], "pad_friction_default": m.geom_friction[pads[0]].tolist(),
                "pad_condim_default": int(m.geom_condim[pads[0]]), "noslip_default": int(m.opt.noslip_iterations)}
     gripper["model"] = args.gripper
+    gripper["mount_roll_deg"] = args.mount_roll
     gripper["arm_gravcomp"] = bool(args.arm_gravcomp)
     if PJ:
         gripper.update(pj_force_per_pad_N=args.pj_force, pj_friction=args.pj_friction, pj_closing_speed_mps=PJ_SPEED,

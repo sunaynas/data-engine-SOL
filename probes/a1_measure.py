@@ -11,6 +11,10 @@
 - valid step: real gripper mask present with >= 200 px (at 640x360), and sim gripper in frame (>= 200 px).
 - grasp step: first step with action/gripper_position > 0.5 (as d1_droid_replay.py).
 The episode-level mount roll = median theta* over valid steps whose best IoU >= 0.3.
+--gripper-from arm (Dec 8, after SAM 3 found no instance for "robot gripper", "gripper", "robotic gripper",
+"parallel gripper", "gripper fingers" or "claw" in any of 52 test frames, and "robot hand" returned the whole arm):
+real gripper mask = SAM 3 "robot arm" mask AND the union over ALL rolls of the sim gripper silhouette, dilated 8 px
+(640x360). The union over every roll makes the region roll-neutral. A held object near the fingers can leak in.
 """
 import argparse
 import json
@@ -52,6 +56,7 @@ def main():
     ap.add_argument("--episode-dir", type=Path, required=True)
     ap.add_argument("--render", type=Path, required=True)
     ap.add_argument("--sam3", type=Path, required=True)
+    ap.add_argument("--gripper-from", default="sam3", choices=["sam3", "arm"])
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -64,6 +69,10 @@ def main():
     sa = unpack(z["arm"], W)
     s3 = np.load(a.sam3)
     rg, ra = unpack(s3["gripper"], W), unpack(s3["arm"], W)
+    if a.gripper_from == "arm":
+        from scipy.ndimage import binary_dilation
+        region = np.stack([binary_dilation(sg[k].any(0), np.ones((3, 3), bool), iterations=8) for k in range(T)])
+        rg = ra & region
     pts = z["pts"]
     i0 = int(np.argmin(np.abs(th)))
     g = h5py.File(a.episode_dir / "trajectory.h5")["action/gripper_position"][:]
@@ -87,7 +96,7 @@ def main():
         rows.append(r)
     V = [r for r in rows if r["valid"]]
     good = [r for r in V if r["iou_best"] >= 0.3]
-    summ = {"uuid": rj["uuid"], "n_steps": int(T), "n_valid": len(V), "n_good_fit": len(good), "grasp_step": k_grasp,
+    summ = {"gripper_from": a.gripper_from, "uuid": rj["uuid"], "n_steps": int(T), "n_valid": len(V), "n_good_fit": len(good), "grasp_step": k_grasp,
             "mount_roll_median_deg": float(np.median([r["theta_best"] for r in good])) if good else None,
             "mount_roll_iqr_deg": np.percentile([r["theta_best"] for r in good], [25, 75]).tolist() if good else None}
     for key in ["iou_theta0", "iou_best", "tip_err_px_theta0", "tip_err_px_best", "closing_axis_angle_deg"]:

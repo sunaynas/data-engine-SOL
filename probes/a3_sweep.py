@@ -27,7 +27,8 @@ FORCES = [20, 30, 40]
 FRICTIONS = [0.3, 0.5, 0.8, 1.0, 1.5]
 
 
-def hand_y_world(q, T_wb):
+def hand_y_world(q, T_wb, roll_deg=0.0):
+    """the jaw's closing axis in world: hand y rotated by the mount roll about hand z."""
     r = Panda()
     r.add_gripper(NullGripper())
     m = mujoco.MjSpec.from_string(r.get_xml()).compile()
@@ -39,7 +40,8 @@ def hand_y_world(q, T_wb):
     b = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "robot0_right_hand")
     base = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "robot0_base")
     Rb = d.xmat[base].reshape(3, 3)
-    y_base = Rb.T @ d.xmat[b].reshape(3, 3)[:, 1]
+    r = np.radians(roll_deg)
+    y_base = Rb.T @ d.xmat[b].reshape(3, 3) @ np.array([-np.sin(r), np.cos(r), 0.0])
     return np.asarray(T_wb)[:3, :3] @ y_base
 
 
@@ -50,6 +52,7 @@ def main():
     ap.add_argument("--karlp", type=Path, default=Path.home() / "vla-recon/droid/karlp")
     ap.add_argument("--baseline", type=Path, default=Path("runs/a3/regress-PJ40/replay.json"))
     ap.add_argument("--extra", default="", help="extra args for every replay (e.g. a gripper mount fix)")
+    ap.add_argument("--mount-roll", type=float, default=0.0)
     ap.add_argument("--n-par", type=int, default=3)
     ap.add_argument("--only", default="all", choices=["all", "place", "friction"])
     ap.add_argument("--out", type=Path, required=True)
@@ -63,17 +66,17 @@ def main():
     ray = (p - cam) / np.linalg.norm(p - cam)
     f = h5py.File(a.episode_dir / "trajectory.h5")
     k_g = int(np.argmax(f["action/gripper_position"][:] > 0.5))
-    hy = hand_y_world(f["observation/robot_state/joint_positions"][k_g], base["T_world_base"])
+    hy = hand_y_world(f["observation/robot_state/joint_positions"][k_g], base["T_world_base"], a.mount_roll)
     closing = np.array([hy[0], hy[1], 0.0])
     closing /= np.linalg.norm(closing)
     across = np.cross([0, 0, 1.0], closing)
     dirs = {"ray": ray, "closing": closing, "across": across}
     info = {"scale": s, "tape_start_world": p.tolist(), "camera_world": cam.tolist(), "grasp_step": k_g,
             "hand_y_world_at_grasp": hy.tolist(), "dirs": {k: v.round(4).tolist() for k, v in dirs.items()},
-            "vertical": "scene raised by dz relative to the robot", "extra": a.extra}
+            "vertical": "scene raised by dz relative to the robot", "extra": a.extra, "mount_roll": a.mount_roll}
     common = [PY, "probes/d1_droid_replay.py", "--spec", str(a.spec), "--episode-dir", str(a.episode_dir), "--karlp",
               str(a.karlp), "--object", "o1", "--container", "o0", "--grip", "binary", "--gripper", "parallel",
-              "--arm-gravcomp", "--scale", "grasp", "--no-video"] + a.extra.split()
+              "--arm-gravcomp", "--scale", "grasp", "--no-video", "--mount-roll", str(a.mount_roll)] + a.extra.split()
     jobs = []
     if a.only in ("all", "place"):
         for dn, o, F, A in itertools.product(list(dirs) + ["vertical"], OFFS, FORCES, ["none", "weld"]):
