@@ -10,7 +10,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | # | Item | Status | Headline | Where |
 |---|---|---|---|---|
 | A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
-| A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
+| A2 | Depth error vs robot ground truth | **done** (PennPAL + 7 A5 episodes) | On the robot, 7 episodes: stereo 0.6–15.5 % too far (median 4.6 %); the monocular scene 1.11–2.05× too far (median 1.61×), a different factor each episode. PennPAL detail: mono 2.25–2.63× too far in a 3-frame call (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | **done** | PennPAL tape: rubber μ 1.2 or plastic μ 0.5 depending on the crop. VLM values change no outcome: PennPAL demo-calibrated 3 of 3 → 2 of 3; A5 0 of 24 → 0 of 24 | §A4 |
 | A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 21.8 cm, robot-ref mono 10.5, stereo 6.9, demo-calibrated 4.7 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
@@ -21,7 +21,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
-## A1. Is the robot where the video says? (partial: real-gripper masks wait for the GPU)
+## A1. Is the robot where the video says? **done**
 
 **1. DROID's recorded EE frame vs robosuite** (`probes/a1_ee_frame_check.py`, CPU, `b9dcad5`). robosuite's Panda forward
 kinematics at the recorded joints, compared with DROID's `observation/robot_state/cartesian_position` at every step.
@@ -91,7 +91,7 @@ value is the convention, not the fitted number; `af81193`). Roll 0 reproduces la
 Runs `runs/a1-fix/`. With the mount fixed, every force from 20 to 100 N holds the tape in the demo-calibrated scene;
 the narrow 20–40 N window of last week was the mount. A3 was re-run with the fix (§A3, "re-run with the A1 mount fix").
 
-## A2. Depth (partial)
+## A2. Depth: **done**
 
 **Robot-referenced stereo, PennPAL (CPU).** Stereo / rendered robot depth on the robot's pixels was 1.0438 (step 57)
 and 1.0464 (step 70) (Nov 23 §5b). Rule (fixed before rebuilding): s = 1 / mean = **0.9568**, applied to the stereo
@@ -145,8 +145,25 @@ mask sits on the arm):
   demo-calibrated scales were 0.69 (RAIL mono, Dec 4) and 0.90 (PennPAL stereo). It is applied to the A5 PennPAL
   scene as condition 2 (`--scale 0.673`).
 
-Stereo and monocular robot checks for the A5 episodes, and the replays at the robot-referenced mono scale, come from
-the A5 chain (§A5).
+**All 7 A5 episodes with a scene** (from the A5 chain, `runs/a5/<episode>/{stereo/stereo_check.json,mono/mono_check.json}`;
+robot pixels at the two steps before the grasp; CLVR: no scene, chain not run):
+
+| episode | stereo / rendered depth (abs. error) | mono / rendered depth, 3-frame call (abs. error) | scale link, 3-frame → scene call | **mono scene too far by** (robot-ref s) |
+|---|---|---|---|---|
+| AUTOLab 2023-07-21_123845 | 1.006 / 1.006 (0.7 / 0.7 cm) | 1.94 / 1.94 (51 / 51 cm) | 1.04 | **1.86×** (0.537) |
+| AUTOLab 2023-07-21_124655 | 1.006 / 1.006 (0.7 / 0.7 cm) | 1.83 / 1.84 (46 / 46 cm) | 0.96 | **1.90×** (0.525) |
+| GuptaLab 2023-05-19_105941 | 1.093 / 1.093 (3.5 / 3.5 cm) | 2.62 / 2.42 (59 / 52 cm) | 1.24 | **2.05×** (0.487) |
+| GuptaLab 2023-05-19_110238 | 1.095 / 1.096 (3.6 / 3.6 cm) | 2.49 / 2.32 (62 / 53 cm) | 1.51 | **1.61×** (0.622) |
+| ILIAD 2023-05-07_162004 | 1.153 / 1.157 (6.7 / 6.7 cm) | 1.21 / 1.23 (7 / 7 cm) | 1.10 | **1.11×** (0.903) |
+| IRIS 2023-04-27_141413 | 1.019 / 1.018 (1.1 / 1.1 cm) | 1.45 / 1.43 (24 / 23 cm) | 1.04 | **1.38×** (0.725) |
+| PennPAL 2023-04-29_182136 | 1.044 / 1.047 (1.7 / 1.7 cm) | 2.25 / 2.63 (45 / 57 cm) | 1.67 | **1.49×** (0.673) |
+| **median** | **1.046** (range 1.006–1.157) | 1.94 (range 1.21–2.63) | | **1.61×** (range 1.11–2.05) |
+
+- **Stereo is within 0.6–15.5 % on the robot** (median 4.6 %; ILIAD worst). **The monocular scene is
+  1.11–2.05× too far** (median 1.61×), always too far, by a different factor per
+  episode, so no single correction fixes it.
+- DA3's scale also moves between calls on the same frame (link 0.96–1.67), so a robot check from one DA3 call does not
+  transfer to another call without the link.
 
 ## A5. More DROID episodes: selection rule (fixed 2026-12-08 22:15, before any candidate was listed or replayed)
 
@@ -455,6 +472,15 @@ Sharpness (variance of the Laplacian, same measure as above): **37.6 → 39.8 (+
 frame without any deblurring. Crops: `figures/b5_restormer_crops.png` (same box in all three; frame 434 is from a
 different camera position, so that crop shows other objects). The blur here is a large camera motion that this model
 does not undo. Whether the small gain changes what the pipeline finds is the B5 variant run (queued behind B1).
+
+**B5 measurement rule (fixed Dec 9, 06:50, before any variant finished).** For each variant (f434, restormer459,
+orig): (1) objects in the Qwen object list; (2) stage-5 candidates, and how many pass the 0.15 valid-pixel share,
+with each one's share; (3) objects in the final settled scene; (4) objects moved > 2 cm in the settle;
+(5) **held-out multi-view IoU** (the §8 fit's score on every third frame, which none of the variants changed), mean
+over objects. (5) is the main number, because it does not depend on the substituted frame. (6) Same-box crops of
+the input frame with object labels. Reading: B1 found that a repeat with identical inputs moves scene IoU by up to
+0.10 (different clip), so differences in (5) under 0.10 are reported as within repeat noise. No repeats of the
+variants (one run each).
 
 ## B4. SimFoundry's background reconstruction: **blocked**
 
