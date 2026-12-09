@@ -48,7 +48,7 @@ def rot_between(a, b):
     return np.eye(3) + vx + vx @ vx / (1 + c)
 
 
-def tray_or_solid(mesh, T, e, Rw, wall, cavity_min_m, cavity_min_frac, container_override=None):
+def tray_or_solid(mesh, T, e, Rw, wall, cavity_min_m, cavity_min_frac, container_override=None, open_down=False):
     """container test and open-tray boxes for a mesh already scaled to its size, OBB (T, e) in the object frame, object
     rotation Rw in world. Returns (container, boxes, floor_above_bottom, cavity_depth, k = OBB axis closest to world z).
     Shared by f5_proxies.main and w2_multiview_fit (so the fit's overlap check uses the colliders physics will use)."""
@@ -56,6 +56,8 @@ def tray_or_solid(mesh, T, e, Rw, wall, cavity_min_m, cavity_min_frac, container
     A = Rw @ T[:3, :3]
     k = int(np.argmax(np.abs(A.T @ z)))
     s_down = -np.sign(A[:, k] @ z) or -1.0  # OBB-local sign along axis k that points down in world
+    if open_down:  # B2: upside-down container: build the tray mirrored (solid slab at the top, open side down)
+        s_down = -s_down
     qb = R2q(T[:3, :3])
     c = T[:3, 3]
     ax = T[:3, :3]
@@ -98,6 +100,37 @@ def tray_or_solid(mesh, T, e, Rw, wall, cavity_min_m, cavity_min_frac, container
     return container, boxes, floor, cavity, k
 
 
+def ring_hulls(mesh, T, e, out_dir, n_sectors=12, overlap_deg=2.0):
+    """B2 ring collider: the hole axis is the OBB axis with the smallest extent; the surface (40k samples) is cut into
+    n_sectors angular sectors about it (each widened by overlap_deg on both sides) and each sector gets its own convex
+    hull, so the hole stays open. Returns hull dicts (files already in the scaled object frame)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ax = T[:3, :3]
+    c = T[:3, 3]
+    k = int(np.argmin(e))
+    u, v = [j for j in range(3) if j != k]
+    pts, _ = trimesh.sample.sample_surface(mesh, 40000, seed=0)
+    pts = np.vstack([pts, mesh.vertices])
+    loc = (pts - c) @ ax
+    ang = np.degrees(np.arctan2(loc[:, v], loc[:, u])) % 360
+    hulls = []
+    w = 360.0 / n_sectors
+    for j in range(n_sectors):
+        lo = j * w - overlap_deg
+        d = (ang - lo) % 360
+        sel = d <= w + 2 * overlap_deg
+        if sel.sum() < 10:
+            continue
+        try:
+            h = trimesh.convex.convex_hull(pts[sel])
+        except Exception:  # noqa: BLE001 — degenerate sector, skipped and counted by n_hulls
+            continue
+        f = (out_dir / f"sector_{j:02d}.obj").resolve()
+        h.export(f)
+        hulls.append({"file": str(f), "scale": [1.0, 1.0, 1.0]})
+    return hulls
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path)
@@ -110,14 +143,18 @@ def main():
     ap.add_argument("--min-extent-m", type=float, default=0.03)
     ap.add_argument("--proxy", choices=["box", "hull"], default="box",
                     help="non-containers: OBB box, or the convex hull of the visual mesh (as REST3D/SimuScene collide)")
+    ap.add_argument("--choices", type=Path, default=None,
+                    help="B2: JSON {label: shape} from b2_collider_choice.py; overrides the geometric choice per object")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
+    choices = json.loads(args.choices.read_text())["choices"] if args.choices else {}
     args.out.mkdir(parents=True, exist_ok=True)
     spec = json.loads(args.spec.read_text())
     rep = {"rules": {"wall_m": args.wall, "level_max_deg": None if args.no_level else args.level_max_deg,
                      "containers": args.containers or "geometric",
                      "cavity_min_m": args.cavity_min_m, "cavity_min_frac": args.cavity_min_frac,
-                     "min_extent_m": args.min_extent_m, "proxy": args.proxy}, "objects": {}, "discarded": []}
+                     "min_extent_m": args.min_extent_m, "proxy": args.proxy,
+                     "choices": str(args.choices) if args.choices else None}, "objects": {}, "discarded": []}
     kept = []
     z = np.array([0, 0, 1.0])
     for i, o in enumerate(spec["objects"]):
@@ -145,13 +182,25 @@ def main():
             pw = com + Rl @ (pw - com)
             Rw = Rl @ Rw
             o["init_pos"], o["init_quat_wxyz"] = pw.tolist(), R2q(Rw)
+        shape = choices.get(o["label"])
+        override = None if args.containers is None else o["label"] in args.containers
+        if shape is not None:
+            override = shape in ("open_container_up", "open_container_down")
         container, boxes, floor, cavity, k = tray_or_solid(
-            mesh, T, e, Rw, args.wall, args.cavity_min_m, args.cavity_min_frac,
-            None if args.containers is None else o["label"] in args.containers)
+            mesh, T, e, Rw, args.wall, args.cavity_min_m, args.cavity_min_frac, override,
+            open_down=shape == "open_container_down")
         qb = R2q(T[:3, :3])
         c = T[:3, 3]
         hulls = []
-        if not container and args.proxy == "hull":
+        if shape == "thin_plate":
+            boxes.append({"pos": c.tolist(), "half": (e / 2).tolist(), "quat": qb})
+        elif shape == "several_parts":  # SimFoundry's own CoACD hulls (stage 11: threshold 0.05, <= 32 hulls)
+            hulls = [dict(h) for h in o["hulls"]]  # their scale already carries visual_scale (f1_snap, d1 rescale)
+        elif shape == "ring":
+            hulls = ring_hulls(mesh, T, e, args.out / f"ring_{o.get('iter', i)}")
+        elif container:
+            pass
+        elif args.proxy == "hull" or shape == "solid":
             hp = (args.out / f"hull_{o.get('iter', i)}.obj").resolve()
             mesh.convex_hull.export(hp)  # visual_scale already applied above
             hulls = [{"file": str(hp), "scale": [1.0, 1.0, 1.0]}]
@@ -159,7 +208,8 @@ def main():
             boxes.append({"pos": c.tolist(), "half": (e / 2).tolist(), "quat": qb})
         o["hulls"] = hulls
         o["collision_boxes"] = boxes
-        rep["objects"][f"o{len(kept)}"] = {"iter": o.get("iter"), "label": o["label"], "proxy": "open tray" if container else ("convex hull" if hulls else "box"),
+        rep["objects"][f"o{len(kept)}"] = {"iter": o.get("iter"), "label": o["label"], "proxy": shape or ("open tray" if container else ("convex hull" if hulls else "box")),
+                                   "n_hulls": len(hulls),
                                    "obb_extents_m": np.round(np.sort(e)[::-1], 4).tolist(),
                                    "up_axis_tilt_deg": round(tilt, 1), "levelled": levelled, "n_boxes": len(boxes),
                                    "tray_floor_above_bottom_m": floor,

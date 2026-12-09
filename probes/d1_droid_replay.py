@@ -74,9 +74,14 @@ def scale_spec(spec, s):
         o["inertial_pos"] = (s * np.asarray(o["inertial_pos"])).tolist()
         o["mass"] = o["mass"] * s ** 3
         o["diaginertia"] = (np.asarray(o["diaginertia"]) * s ** 5).tolist()
-        o["visual_scale"] = s
+        # visual_scale multiplies (before Dec 8 it was overwritten with s: the drawn mesh lost the per-object snap
+        # scale; colliders were scaled correctly, so physics was unaffected)
+        o["visual_scale"] = (o.get("visual_scale") or 1.0) * s
         for h in o["hulls"]:
             h["scale"] = (np.asarray(h["scale"]) * s).tolist()
+        for bx in o.get("collision_boxes", []):  # f5_proxies boxes: object-frame pos and half sizes
+            bx["pos"] = (np.asarray(bx["pos"]) * s).tolist()
+            bx["half"] = (np.asarray(bx["half"]) * s).tolist()
     out["world_scale_applied"] = s
     return out
 
@@ -226,6 +231,7 @@ def main():
                     'position (after any --scale)')
     ap.add_argument("--shift-scene-z", type=float, default=0.0, help="raise the whole scene (supports and objects) by this "
                     "much relative to the robot (implemented by lowering the robot), metres")
+    ap.add_argument("--object-mass", type=float, default=None, help="A4: mass of the moved object, kg (after scaling)")
     ap.add_argument("--object-friction", type=float, default=None, help="sliding friction of the moved object's geoms, "
                     "with geom priority 1 so it overrides the other geom's value in every contact (MuJoCo 3.3.1 takes the "
                     "max of the two otherwise; checked)")
@@ -298,6 +304,14 @@ def main():
         ogf = np.arange(m.body_geomadr[bo_f], m.body_geomadr[bo_f] + m.body_geomnum[bo_f])
         m.geom_friction[ogf, 0] = args.object_friction
         m.geom_priority[ogf] = 1
+    mass_before = None
+    if args.object_mass is not None:
+        # A4: set the moved object's mass; inertia scaled by the same factor (same shape, uniform density)
+        bo_m = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.object)
+        mass_before = float(m.body_mass[bo_m])
+        m.body_inertia[bo_m] *= args.object_mass / mass_before
+        m.body_mass[bo_m] = args.object_mass
+        mujoco.mj_setConst(m, mujoco.MjData(m))
     gripper["applied"] = {"kp": args.grip_kp, "force_limit_Nm": args.grip_force, "pad_friction": args.pad_friction,
                           "pad_condim": args.pad_condim, "noslip_iterations": args.noslip}
     d = mujoco.MjData(m)
@@ -474,7 +488,8 @@ def main():
             "p95_per_finger": round(float(np.percentile([max(a, b) for _, a, b in grip_log], 95)), 1)},
         "object_max_speed_mps": round(vmax[0], 3),
         "a3": {"shift_object_m": args.shift_object, "shift_scene_z_m": args.shift_scene_z,
-               "object_friction": args.object_friction, "pad_object_contact_friction_used": pad_mu[0]},
+               "object_friction": args.object_friction, "object_mass": args.object_mass,
+               "object_mass_before": mass_before, "pad_object_contact_friction_used": pad_mu[0]},
         "recorded_ee_vs_sim_grip_site_mean_m": round(float(np.linalg.norm(site_base - ee_rec, axis=1).mean()), 4),
     }
     if frames:
