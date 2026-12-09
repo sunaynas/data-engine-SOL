@@ -5,6 +5,48 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 - Machine at start (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; **another user on the card** (3 python
   processes, 16,956 MiB, 100% util). Disk 147 GB free (`df -h /`, 92% used).
 
+## Summary (one page)
+
+**What breaks the DROID replay: depth.** Not calibration (at PennPAL), and not friction.
+
+**A5, 8 DROID episodes, 6 conditions, §4b gripper, plain / with assist:**
+
+| | c1 mono | c6 mono, known focal | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated¹ |
+|---|---|---|---|---|---|---|
+| success (fixed rule) | 0 / 0 of 8 | – (added later) | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 |
+| success (bodies by eye) | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 |
+| median grip-site-to-object distance at the grasp (by eye) | 21.8 cm (n = 6) | 20.1 cm (6) | 10.5 cm (5) | 6.9 cm (4) | 7.0 cm (4) | 4.7 cm (4) |
+
+¹ Uses the demo, so it is an upper bound on the reconstruction, not a reconstruction result. Tolerance along the
+closing axis (A3): about **+0.5 cm**. Not run counts as failure: 1 of 8 had no scene (CLVR, stage 3), and under the
+fixed rule 4 of 7 had no body (scene labels ≠ instruction nouns).
+
+- **Depth (A2, 7 episodes, against the rendered robot):** stereo is 0.6–15.5 % too far (median 4.6 %); the monocular
+  scene is **1.11–2.05× too far** (median 1.61×), a different factor each episode. The monocular error lies along the
+  camera ray (PennPAL: sideways and vertical ≤ 1.7 cm). Fixing DA3's focal length to the known one barely changes it
+  (c6 s_K 0.88–1.09; 21.8 → 20.1 cm). Scaling by the robot halves it (10.5 cm) but leaves it 20× the tolerance.
+  Stereo is closer, but the per-object snap's free scale mis-sized objects in 5 of 6 stereo episodes (×0.67 to ×2.6,
+  worst on thin objects with < 300 points), and 2 of those scenes broke in the settle.
+- **Calibration (A1, PennPAL and RAIL only):** at PennPAL the arm lines up with the video within 1.0 cm. The real
+  2F-85 sits +45° from robosuite's mount, a convention error, now fixed (`--mount-roll 45`, used in every A5
+  replay); with it the demo-calibrated PennPAL scene holds the tape at every force from 20 to 100 N (7 of 7; last
+  week 3 of 7). **RAIL's whole arm is 5.5 cm off in the image** (FR3 vs Panda, or calibration; not separated). Arm
+  alignment was not measured on the 8 A5 episodes.
+- **Friction (A3, A4):** not the limit. Every μ from 0.5 to 1.5 works in the demo-calibrated PennPAL scene. Qwen's
+  friction and mass change no A5 outcome (0 of 24 → 0 of 24), and its answer for the same tape depends on the crop
+  (rubber μ 1.2 vs plastic μ 0.5).
+
+**Closest to showable (all need the assist or the demo):** PennPAL demo-calibrated (Dec 4 scene, with the A1 fix):
+7 of 7 plain. A5 AUTOLab 12:46:55 demo-calibrated: 1.1 cm at the grasp, carried with assist, released 4–10 cm
+outside the container (the snap shrank it ×0.67). A5 GuptaLab 10:59:41 stereo + robot-ref (no demo): 2.1 cm,
+carried with assist, released beside the target cube.
+
+**The other items in one line each:** B1: stages 6 (FLUX) and 7 (Hunyuan) change object shapes run to run, stage
+8's seed does not, but stage 8 is not repeatable at a fixed seed. B2: VLM-chosen colliders: no consistent gain on
+EPIC 1096 (IoU −0.04 / +0.09 / +0.05); on PennPAL it picked the ring correctly. B3: collider-based overlap took the
+deepest start overlap from 53 to 1.8 mm. B4: blocked (> 2 GB model, Isaac Sim EULA). B5: see §B5. C: no hand-pose
+model installable this week (MANO license).
+
 ## Status
 
 | # | Item | Status | Headline | Where |
@@ -710,7 +752,23 @@ the settle (mean 0.357 vs 0.397). To keep the fat hulls apart the fit has to mov
 them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the physically cleaner start is about
 0.04 reference IoU after the settle; better-fitting colliders (B2) are the way to get both.
 
-## Cost and compute (running log)
+## Cost and compute
+- GPU per item (`probes/gpu_summary.py`, every `gpu_jobs.tsv` / `stages.tsv` written since Dec 8, 22:00; peak = whole-card
+  `nvidia-smi` sample while our job held the lock; time includes waits for our own lock, e.g. ~2 h of the PennPAL
+  reconstruction). B5 is updated when its variants finish.
+
+| item | GPU jobs | GPU time | whole-card peak |
+|---|---|---|---|
+| A1 | 2 | 2 min | 6,339 MiB |
+| A2 | 2 | 1 min | 11,033 MiB |
+| A4 | 9 | 2 min | 20,569 MiB |
+| A5 chain | 21 | 4 min | 11,152 MiB |
+| A5 recon | 86 | 176 min | 23,891 MiB |
+| B1 | 41 | 106 min | 18,653 MiB |
+| B2V2 | 5 | 1 min | 17,789 MiB |
+| B5 | 6 | 2 min | 11,371 MiB |
+| **total** | | **4.9 h** | |
+
 - Paid API: $0 (`SPEND_CAP=0`; Qwen3-VL local). Downloads: 7 DROID episodes, 103 MB total (HTTPS); Restormer weights 104 MB.
 - **GPU etiquette slip (Dec 9, 00:01–00:04), fixed.** Each job checked for other users before queueing for our GPU lock,
   then could wait up to an hour for the lock and start without checking again. Three of our jobs started next to
@@ -732,3 +790,30 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
   only after registration and accepting its license at mano.is.tue.mpg.de. Not approved this week.
 - Not run: hand detection per frame and the derived grasp on EPIC 1096.
 
+## Not run / Blocked
+- **B4 background stage: blocked.** Needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14
+  output (Isaac Sim EULA).
+- **RealVDeblur: blocked.** Needs the Wan2.1-T2V-1.3B base model (5.68 GB + 11.36 GB text encoder).
+- **Hand pose (C): blocked.** HaMeR / WiLoR need MANO (registration + license). Hand detection and the derived grasp
+  on EPIC 1096: not run.
+- **A5 CLVR:** no scene (SimFoundry stage 3 "tilted floor" −0.19), so all its conditions count as not run.
+- **A5 PennPAL stereo conditions (c3–c5):** SAM 3 found no "masking tape" on frame 0; not run under the rules.
+- **A1 on the A5 episodes:** arm and gripper alignment was measured only on PennPAL and RAIL.
+- **B1:** one repeat at seed 0, so repeat noise is one sample. Why stage 8 is not repeatable was not checked.
+- **B5:** one run per variant, no repeats.
+- **A4:** mass was set from the VLM but not checked against any measured mass (no ground truth for DROID objects).
+
+## Open questions
+1. **Monocular depth without a robot in view.** DA3's scene is 1.11–2.05× too far, a different factor per episode,
+   and not from the focal length. On DROID the robot gives a reference; on EPIC nothing in the frame does. What
+   reference do we use for EPIC (a known object size, the counter height, the hand)?
+2. **Cap the snap's scale.** The per-object ICP with free scale mis-sized 5 of 6 stereo episodes' objects (×0.67 to
+   ×2.6). A cap (e.g. ±20 %) or a fixed scale from the mask extent is the obvious next fix; not tried this week, so
+   that it would not be tuned on these results.
+3. **Body mapping.** The string rule (instruction noun vs scene label) failed 4 of 7. Match by synonyms, by the VLM, or
+   by SAM 3 mask overlap with each body?
+4. **Stage 8 at a fixed seed.** The strainer moved 9 cm / 126° on an identical re-run. FoundationPose on the GPU is the
+   candidate; needs a repeat with deterministic CUDA settings.
+5. **RAIL's 5.5 cm arm offset.** FR3 modelled as a Panda, or a calibration error? Matters for any FR3 episode.
+6. **Placement after the grasp.** In the two closest A5 runs the grasp works with assist but the release lands outside
+   the target, because the container was mis-sized.
