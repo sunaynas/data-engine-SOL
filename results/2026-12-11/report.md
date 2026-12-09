@@ -429,7 +429,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
   2026-12-08; the rest of the contact stack stays cut.
 - **Inventory** (2026-12-09 02:10): no hand-pose model is installed. Checked every Python env (`ie`, `simfoundry`,
   `any6d`, `da3`, `hunyuan`) for `hamer`, `wilor`, `mediapipe`, `smplx`, `manopth`, `mano`, `frankmocap`, and the
-  disk under `~` and `/` (depth ≤ 4) for HaMeR / WiLoR / MANO files: none.
+  disk (`~` to depth 4 for *hamer* / *wilor* / MANO_RIGHT*; `/` to depth 3 for *hamer*): none.
 - **Installing one is blocked:** HaMeR and WiLoR both need the MANO hand model (`MANO_RIGHT.pkl`), which is distributed
   only after registration and accepting its license at mano.is.tue.mpg.de. Not approved this week.
 - Not run: hand detection per frame and the derived grasp on EPIC 1096.
