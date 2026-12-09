@@ -14,7 +14,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | **done** | PennPAL tape: rubber μ 1.2 or plastic μ 0.5 depending on the crop. VLM values change no outcome: PennPAL demo-calibrated 3 of 3 → 2 of 3; A5 0 of 24 → 0 of 24 | §A4 |
 | A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 21.8 cm, robot-ref mono 10.5, stereo 6.9, demo-calibrated 4.7 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
-| B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
+| B1 | Seed spread by stage | **Done** (8 variants, 5 objects each) | Stages 6 and 7 change the shapes (box size changes 4–5 of 5 objects by 3–59 %); stage 8's seed does not (0 of 5), but stage 8 is not repeatable at the same seed (strainer 126° / 9 cm on the repeat). Also found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
@@ -593,7 +593,7 @@ hull 3.9 / 36.8; VLM thin box 14.1 / 50.5, ring 1.6 / 10.2.
 - To support the replay check, the container's box now includes box colliders as well as meshes
   (`d1_droid_replay.py`). Regression: the CoACD PennPAL replay at 30 N is unchanged in every field.
 
-## B1. Seed spread by stage: setup
+## B1. Seed spread by stage: **done**
 Patch to SimFoundry (local `be61fc8`): `s6_upsample.seed`, `s7_mesh.seed`, `s8_pose.seed`, each defaulting to the
 global `seed`. **Two findings while patching:**
 - **Stage 7 was never seeded.** Last week's §6i said Hunyuan "already used the global seed"; it did not. Every stage-7
@@ -614,6 +614,45 @@ largest oriented-box extent change (%), stage-8 position (cm) and rotation (°) 
 start / after settle, objects moved > 2 cm, own-mask score (`g_select.py`, SimFoundry's own stage-5 masks).
 Reading: a stage "makes runs differ" if its seed-1/2 variants differ from base by more than rep78 (the repeat at
 seed 0) does.
+
+**Results** (`runs/b1/compare.json`, `data/b1/`; code `50951bd` + this commit; all 8 variants rc = 0). Five objects per
+variant (strainer, pan, dish rack, rice cooker, trash bag = stage-5 iterations 0, 1, 2, 5, 6); every object was
+present in every variant. Box = largest change of a sorted oriented-box extent vs base; Chamfer and pose are world
+space after stage 8.
+
+| Variant | What changed | Chamfer vs base, mm (strainer / pan / rack / cooker / bag) | Box change > 2.4 %¹ | Max box change | IoU start → after settle | Moved > 2 cm | Own-mask score |
+|---|---|---|---|---|---|---|---|
+| base | – | – | – | – | 0.255 → 0.201 | 2 of 5 | 0.336 |
+| rep78 | nothing (7–12 again at 0) | 45.3 / 2.0 / 6.2 / 3.2 / 0.8 | – | 2.4 % | 0.314 → 0.301 | 0 of 5 | 0.371 |
+| s8_1 | stage 8 seed 1 | 8.7 / 2.0 / 6.6 / 3.8 / 0.8 | 0 of 5 | 2.0 % | 0.197 → 0.209 | 2 of 5 | 0.301 |
+| s8_2 | stage 8 seed 2 | 5.7 / 1.9 / 6.7 / 3.4 / 0.9 | 0 of 5 | 1.8 % | 0.279 → 0.210 | 1 of 5 | 0.320 |
+| s7_1 | stage 7 seed 1 | 83.1 / 45.6 / 12.9 / 10.0 / 4.1 | 4 of 5 | 30.5 % | 0.303 → 0.312 | 1 of 5 | 0.439 |
+| s7_2 | stage 7 seed 2 | 26.7 / 29.7 / 68.2 / 3.9 / 1.5 | 4 of 5 | 21.8 % | 0.348 → 0.339 | 2 of 5 | 0.396 |
+| s6_1 | stage 6 seed 1 (7–8 rerun on it) | 117.4 / 11.4 / 35.6 / 4.1 / 8.5 | 5 of 5 | 59.1 % | 0.380 → 0.262 | 2 of 5 | 0.406 |
+| s6_2 | stage 6 seed 2 (7–8 rerun on it) | 131.3 / 25.3 / 41.6 / 5.0 / 5.3 | 5 of 5 | 57.7 % | 0.422 → 0.355 | 2 of 5 | 0.426 |
+
+¹ 2.4 % = the largest box change on the seed-0 repeat. Per-object position/rotation changes are in `compare.json`.
+
+**Reading (by the rule fixed above).**
+- **Stage 7 (Hunyuan shape) and stage 6 (FLUX upsample) make runs differ.** Their seed-1/2 variants change object
+  size on 4–5 of 5 objects, by up to 30 % (stage 7) and 59 % (stage 6, strainer and trash bag), against at most 2.4 %
+  on the repeat. Stage 6 variants include stage 7–8 reruns on the new images, so they measure stage 6 plus what it
+  feeds.
+- **Stage 8's seed does not.** s8_1/s8_2 stay within the repeat on box size (0 of 5) and on Chamfer for 4 of 5
+  objects (rack and cooker are 0.2–0.6 mm above the repeat).
+- **But stage 8 is not repeatable at a fixed seed.** The repeat at seed 0 placed the strainer 9.2 cm away and
+  rotated 126° (Chamfer 45 mm); the other four objects repeated within 6 mm / 2.5°. The stage-7 shape files are
+  bit-identical between base and the repeat (`iter_*_shape.obj` md5 equal for all 5), so the difference enters at
+  stage 8 or later. The cause was not checked (FoundationPose on the GPU is the candidate; not verified).
+  Rotation changes are therefore not used for the reading: the repeat alone reaches 126°.
+- **Scene scores move as much on the repeat as between seeds.** IoU after settle ranges 0.201–0.355 over the 8 runs,
+  and the repeat alone moves it by +0.10; own-mask score ranges 0.30–0.44 and the repeat moves it by +0.035.
+  Picking "the best seed" by either score is within this noise; one repeat is one sample of it.
+
+**Compute.** GPU, one job at a time under the lock: stage 6 ≈ 480 s (peak 4.3 GB), stage 7 ≈ 340 s (peak 18.4–18.7 GB),
+stage 8 ≈ 75–97 s (peak 5.7–6.1 GB), stage 11 ≈ 265 s (peak 3.1 GB); wall 04:29–06:17 for all 8. Peaks are whole-card
+`nvidia-smi` samples (start 295–409 MiB, nobody else on the card). Evaluation on CPU (`g_pipeline.sh` 1–2 min each;
+`b1_compare.py` < 1 min).
 
 ## B3. Collider-based overlap check in the several-frame fit: **done**
 **Problem.** Last week's multi-view fit (§8) kept objects apart using the visual meshes, while physics collides with
