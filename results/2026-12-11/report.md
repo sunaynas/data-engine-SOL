@@ -417,7 +417,10 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 - **GPU etiquette slip (Dec 9, 00:01–00:04), fixed.** Each job checked for other users before queueing for our GPU lock,
   then could wait up to an hour for the lock and start without checking again. Three of our jobs started next to
   another user's process (gchou, ~3 GB): A2's DA3 run (stopped after 29 s, peak 3.3 GB whole card), A4's Qwen run
-  (17 GB, stopped within about a minute) and one B2 Qwen call (stopped within seconds). None finished; all were
-  re-queued. Fix `a065ead` / `6b8b316`: every GPU step now re-checks after taking the lock (`gpu_job.sh`,
+  (**finished** before it could be stopped: 44 s, whole-card peak 20.6 GB including gchou's 3.2 GB; its output is the
+  A4 result, and greedy decoding makes a re-run identical) and one B2 Qwen call (stopped within seconds, re-queued).
+  Killing the old jobs left their memory sampler (`nvidia-smi`) orphaned; it had inherited the lock's file descriptor
+  and **held our GPU lock for ~1 h**, so the card sat idle for us from 00:06 to 00:48 while it was free. Found and
+  killed at 01:04; the new wrappers close the lock descriptor for the sampler. Fix `a065ead` / `6b8b316`: every GPU step now re-checks after taking the lock (`gpu_job.sh`,
   `gpu_locked.sh`, `a_recon_stages.sh`), and memory and time are sampled only while the lock is held.
 
