@@ -1,6 +1,6 @@
 # DROID baseline and Mellon's Dec 4 items (Mellon meeting Fri Dec 11, 11 AM)
 
-Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; anything not yet run is under "Not run".
+Status: **complete** (started 2026-12-08 22:07, finished 2026-12-09 08:40). Every number below is from a run this week; anything not run is under "Not run / Blocked".
 - Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Last week: `results/2026-12-04/report.md`.
 - Machine at start (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; **another user on the card** (3 python
   processes, 16,956 MiB, 100% util). Disk 147 GB free (`df -h /`, 92% used).
@@ -44,7 +44,7 @@ carried with assist, released beside the target cube.
 **The other items in one line each:** B1: stages 6 (FLUX) and 7 (Hunyuan) change object shapes run to run, stage
 8's seed does not, but stage 8 is not repeatable at a fixed seed. B2: VLM-chosen colliders: no consistent gain on
 EPIC 1096 (IoU −0.04 / +0.09 / +0.05); on PennPAL it picked the ring correctly. B3: collider-based overlap took the
-deepest start overlap from 53 to 1.8 mm. B4: blocked (> 2 GB model, Isaac Sim EULA). B5: see §B5. C: no hand-pose
+deepest start overlap from 53 to 1.8 mm. B4: blocked (> 2 GB model, Isaac Sim EULA). B5: Restormer barely sharpens this frame (+6 %); the sharpest nearby frame builds more objects (7 vs 3) but 4 of 7 move in the settle; one run each. C: no hand-pose
 model installable this week (MANO license).
 
 ## Status
@@ -60,7 +60,7 @@ model installable this week (MANO license).
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
-| B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
+| B5 | Motion blur | **done** (3 variants, one run each); RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
 ## A1. Is the robot where the video says? **done**
@@ -488,7 +488,7 @@ deformable object or target 4, several objects (plural) 3, not a place task (reg
 container (a printer) 1, lab cap 1 (full list with reasons: `data/a5/selection.json`). Two
 pairs are near-duplicates (#5/#6, #2/#7); the rule allows it and they are kept, so "8 episodes" is 6 distinct scenes.
 
-## B5. Motion blur (partial)
+## B5. Motion blur: **done**
 
 **Sharpness** (`probes/b5_sharpness.py`, CPU; rule fixed before scoring: variance of the Laplacian on the grayscale
 frame at 960×540; "near" = ±25 frames = ±0.5 s). Clip B's chosen frame (`frame_0460.png` = frame 459 of `scene.mp4`,
@@ -523,6 +523,35 @@ over objects. (5) is the main number, because it does not depend on the substitu
 the input frame with object labels. Reading: B1 found that a repeat with identical inputs moves scene IoU by up to
 0.10 (different clip), so differences in (5) under 0.10 are reported as within repeat noise. No repeats of the
 variants (one run each).
+
+### B5 results: clip B with the frame replaced (`probes/b5_variant.sh` @ `69a09a9`; 3 runs, all rc = 0, one each)
+
+| | **last week** (§7, SimFoundry's frame) | orig (frame 459, control) | Restormer(frame 459) | frame 434 (sharpest within ±0.5 s) |
+|---|---|---|---|---|
+| sharpness (var. of Laplacian) | – | 37.6 | 39.8 | 8.5× the chosen frame |
+| (1) objects in the Qwen list | – | 7 | 7 (same list) | 10 (incl. "hand") |
+| (2) stage-5 candidates / pass the 0.15 share | – | 4 / 3 ("lid", share 0.001, rejected) | 5 / 4 ("lid", 0.000, rejected) | 7 / 7 |
+| (3) objects in the settled scene | 3 | 3 (lid, plates, gas stove) | 4 (lid ×2, plates, gas stove) | 7 (plastic container ×3, plate with knife ×2, sponge, glass) |
+| (4) moved > 2 cm in the settle | 1 of 3 | **0 of 3** | 3 of 4 | 4 of 7 |
+| (5) held-out multi-view IoU | – (nothing to fit) | **not measurable** (0 held-out frames) | **not measurable** (0) | **not measurable** (1 frame, one object, no score written) |
+
+- **The main number of the rule could not be computed.** The multi-view fit needs an object's mask in ≥ 2 other
+  frames; clip B's 15 subsampled frames are ~3 s apart and the camera turns, so almost every object is out of view
+  in every other frame. Last week's report (§8) had already found "Clip B: nothing to fit"; I should have seen that
+  when fixing the rule. No other number was substituted after the results.
+- **Restormer changed little in what was found** (same Qwen list; one extra candidate, a "lid" on a hob burner by
+  eye), but its settled scene is worse: 3 of 4 objects move > 2 cm and the hob is thrown (figure). One run each, and
+  B1 shows that identical inputs can change shapes and poses run to run, so this is not evidence that deblurring hurts.
+- **Frame 434 sees a different part of the counter** (bottles and the sink side; the hob is cut off), so it is not
+  the same scene made sharper. It builds 7 objects (last week 3 of ~8 counter objects), but they include three
+  "plastic container"s (the washing-up and soap bottles, by eye) and two "plate with knife", and 4 of 7 move > 2 cm
+  (one plate stands on edge in the settled view).
+- **Answer for B5:** on this clip, the sharpest nearby frame gives more objects, but a messier scene; Restormer does not
+  remove this blur (+6 % sharpness). A blur rule in frame selection is plausible but not shown by one run per variant.
+
+Figure `figures/b5_variants.jpg` (per variant: input frame | stage-5 detections, iteration 0 | settled scene over the
+input). Data `data/b5/<variant>/`. GPU per variant (whole-card peaks, no other user): stage 5 435–834 s (20.9 GB),
+stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64–103 s (5.8 GB); wall 06:17–08:23 for all three.
 
 ## B4. SimFoundry's background reconstruction: **blocked**
 
@@ -755,7 +784,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 ## Cost and compute
 - GPU per item (`probes/gpu_summary.py`, every `gpu_jobs.tsv` / `stages.tsv` written since Dec 8, 22:00; peak = whole-card
   `nvidia-smi` sample while our job held the lock; time includes waits for our own lock, e.g. ~2 h of the PennPAL
-  reconstruction). B5 is updated when its variants finish.
+  reconstruction).
 
 | item | GPU jobs | GPU time | whole-card peak |
 |---|---|---|---|
@@ -766,8 +795,8 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 | A5 recon | 86 | 176 min | 23,891 MiB |
 | B1 | 41 | 106 min | 18,653 MiB |
 | B2V2 | 5 | 1 min | 17,789 MiB |
-| B5 | 6 | 2 min | 11,371 MiB |
-| **total** | | **4.9 h** | |
+| B5 | 40 | 86 min | 20,905 MiB |
+| **total** | | **6.3 h** | |
 
 - Paid API: $0 (`SPEND_CAP=0`; Qwen3-VL local). Downloads: 7 DROID episodes, 103 MB total (HTTPS); Restormer weights 104 MB.
 - **GPU etiquette slip (Dec 9, 00:01–00:04), fixed.** Each job checked for other users before queueing for our GPU lock,
