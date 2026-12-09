@@ -275,3 +275,16 @@ wall is ~3.5 cm from its centre, so part of this is the metric, not an error (th
 containers are also placed off by about this much: the carried objects land 7 cm outside them. Cause still not found.
 (2) The cubes still slide 0.7–2.9 cm before the grasp. (3) Thin pens (48 and 88 stereo points) are still badly
 placed, and ILIAD's is still launched. (4) The held-out test could not run (CLVR, stage 3).
+
+## The container offset along the camera ray: rule (fixed Dec 9, before measuring)
+**Measure** (c11 scenes, by-eye bodies, the 5 intact episodes; the demo is used only as a yardstick, as in A2):
+the real gripper released the object over the real container, so the grip site at the release step (first step after
+the grasp with commanded gripper < 0.5) is a point above the real container. Container error = sim container centre
+(c11 spec) − grip site at release, horizontal part, split along the camera ray (projected on the table) / sideways.
+Same for the moved object with the grip site at the grasp step.
+**Hypothesis H (open containers):** stereo sees into a cup through its opening (inner wall, bottom), points that lie
+behind the cup's outer front surface; the fit matches the mesh's outer camera-facing surface to all of them, pushing
+the cup back along the ray. Test: per object, the share of its stereo points that lie > 1 cm behind the fitted mesh's
+camera-facing surface along their own camera ray (ray-cast through the mesh), and the ray offset predicted if those
+points are dropped (translation-only ICP on the rest). Prediction if H holds: cups have a large share and a predicted
+shift toward the camera close to their measured along-ray error; cubes (solid, control) have neither.
