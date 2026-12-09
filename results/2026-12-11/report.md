@@ -12,7 +12,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
 | A2 | Depth error vs robot ground truth | partial (stereo done; mono queued on GPU) | Stereo 4.4–4.6% too far on the robot; robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
-| A4 | Friction and mass from a VLM | prompt fixed; Qwen run queued (GPU) | | §A4 |
+| A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
 | A5 | DROID baseline (~8 episodes) | 8 selected and downloaded; reconstructions running (GPU, 1 of 8 started) | | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | code + rules done; Qwen calls queued | | §B2 |
@@ -329,6 +329,31 @@ It cannot run under this week's approvals:
 - Applied to the moved object: `--object-friction` (priority 1, as A3) and `--object-mass` (inertia scaled with it).
   Replays: demo-calibrated PennPAL (stereo + snap, `--scale grasp`) and the best no-demo scene (robot-referenced
   stereo, s = 1), 20 / 30 / 40 N, plain and assist, `--mount-roll 45`; defaults = SimFoundry's mass and friction 1.0.
+
+### A4 results: PennPAL (`runs/a4/`, code `527e81c` + `492c1f3`)
+Qwen's answers (verbatim values; crops in `runs/a4/PennPAL/`):
+
+| object | material | sliding friction | mass | SimFoundry default (scene) |
+|---|---|---|---|---|
+| roll of tape (moved) | rubber | **1.2** | **0.05 kg** | friction 1.0 (pads 1.0 win the max); 0.106 kg, 0.078 kg after the demo scale |
+| plate (container) | ceramic | 0.4 | 0.3 kg | not applied (the rule changes the moved object only) |
+
+Reason given for the tape: "black … adhesive tape, commonly made of rubber …; rubber on rubber is typically around 1.0
+to 1.5 … a standard roll of duct tape weighs approximately 50 grams". The real tape is masking/duct tape, so "rubber"
+describes the adhesive side at best; 0.05 kg is plausible for a partly used roll. Both values are unchecked.
+
+Replays (§4b jaw, gravcomp, binary grip, `--mount-roll 45`; defaults = the A1 re-runs at the same settings):
+
+| scene | 20 / 30 / 40 N, plain: defaults → **VLM values** | with assist: defaults → VLM |
+|---|---|---|
+| demo-calibrated stereo + snap (s = 0.90) | S S S → **S . S** | S S S → S S S |
+| robot-referenced stereo, s = 1 (best no-demo scene, A2) | . . . → **. . .** (lift 0.2–0.3 cm both) | S S S → S S S |
+
+The one new failure (30 N) is not a grip failure: the tape is lifted 11.3 cm and carried, but after release the lighter
+tape (0.05 vs 0.078 kg; peak speed 1.03 vs 0.35 m/s) ends up standing on its edge against the plate's rim with a pad
+still in its hole, centre 5 cm up, so it fails the centre-inside test (video `videos/a4_PennPAL_vlm_PJ30_tape_on_rim.mp4`).
+**Reading:** the VLM's friction (1.2) and mass do not rescue the no-demo scene: with the tape 3 cm off along the
+closing axis the pads still do not get around it (A3). Friction and mass are not what breaks this replay.
 
 ## B2. VLM-chosen colliders: rules (fixed 2026-12-08 23:08, before any answer)
 - Qwen3-VL-8B, greedy, one call per object with: the photo crop (stage-5 mask box + 20%), a render of the visual mesh
