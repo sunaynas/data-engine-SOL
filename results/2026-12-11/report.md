@@ -387,3 +387,12 @@ the settle (mean 0.357 vs 0.397). To keep the fat hulls apart the fit has to mov
 them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the physically cleaner start is about
 0.04 reference IoU after the settle; better-fitting colliders (B2) are the way to get both.
 
+## Cost and compute (running log)
+- Paid API: $0 (`SPEND_CAP=0`; Qwen3-VL local). Downloads: 7 DROID episodes, 103 MB total (HTTPS); Restormer weights 104 MB.
+- **GPU etiquette slip (Dec 9, 00:01–00:04), fixed.** Each job checked for other users before queueing for our GPU lock,
+  then could wait up to an hour for the lock and start without checking again. Three of our jobs started next to
+  another user's process (gchou, ~3 GB): A2's DA3 run (stopped after 29 s, peak 3.3 GB whole card), A4's Qwen run
+  (17 GB, stopped within about a minute) and one B2 Qwen call (stopped within seconds). None finished; all were
+  re-queued. Fix `a065ead` / `6b8b316`: every GPU step now re-checks after taking the lock (`gpu_job.sh`,
+  `gpu_locked.sh`, `a_recon_stages.sh`), and memory and time are sampled only while the lock is held.
+
