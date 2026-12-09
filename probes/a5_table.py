@@ -53,7 +53,7 @@ def why_not_run(info, cond):
         return "no scene"
     if "->none" in info and "by-eye" not in info and cond.startswith("c"):
         return "no body"
-    if cond in ("c3_stereo", "c4_stereo_robotref", "c5_demo"):
+    if cond in ("c3_stereo", "c4_stereo_robotref", "c5_demo", "c8_stereo_depthsnap"):
         if "masks_ok=0" in info:
             return "no mask"
         if "stereo_ok=0" in info:
@@ -67,8 +67,9 @@ def main():
     ap.add_argument("--scenes", nargs="+", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--extra-conds", nargs="*", default=[], help="extra conditions, e.g. c6_mono_focal (by-eye table)")
+    ap.add_argument("--conds", nargs="*", default=None, help="replace the condition list (recon fixes: c1_mono c7_mono_prior ...)")
     a = ap.parse_args()
-    CONDS[:] = CONDS + a.extra_conds
+    CONDS[:] = (a.conds if a.conds else CONDS) + a.extra_conds
     res = {}
     for sc in a.scenes:
         d = a.root / sc
