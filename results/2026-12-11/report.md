@@ -321,6 +321,13 @@ the GPU (queued). Figures: `runs/b5-sharpness/sharpness.png`, `chosen_vs_candida
   (a) frame 434 (the sharpest within ±0.5 s), (b) Restormer(frame 459), (c) the original frame (control, same code),
   then stage 2 and `g_clip.sh` with the frame pinned (`IMG_IDX=3`) (`probes/b5_variant.sh`, `69a09a9`).
 
+### B5 Restormer (`probes/b5_deblur.py` @ `a40d2d4`; GPU 5 s, whole-card peak 6,991 MiB, no other user)
+Restormer (motion-deblurring checkpoint, 104 MB, MIT) on the chosen clip B frame, 720-px tiles with 32-px overlap.
+Sharpness (variance of the Laplacian, same measure as above): **37.6 → 39.8 (+6%)**. Frame 434 scores 8.5× the chosen
+frame without any deblurring. Crops: `figures/b5_restormer_crops.png` (same box in all three; frame 434 is from a
+different camera position, so that crop shows other objects). The blur here is a large camera motion that this model
+does not undo. Whether the small gain changes what the pipeline finds is the B5 variant run (queued behind B1).
+
 ## B4. SimFoundry's background reconstruction: **blocked**
 
 The code **is in our checkout**: `scripts/pipeline/A_reconstruction/stages/auto_bg_reconstruction/` (7 steps: quad
