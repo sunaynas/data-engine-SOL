@@ -1,6 +1,7 @@
 # DROID baseline and Mellon's Dec 4 items (Mellon meeting Fri Dec 11, 11 AM)
 
 Status: **complete** (started 2026-12-08 22:07, finished 2026-12-09 08:40). Every number below is from a run this week; anything not run is under "Not run / Blocked".
+- **Added Dec 9 afternoon:** reconstruction fixes F1–F3 (snap without free scale, body mapping by masks, size-prior mono scale) in `recon-fixes.md`: still 0 of 8; mapping 6 of 7 correct (was 3 of 7); held-out CLVR episodes not reconstructable (stage 3).
 - Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Last week: `results/2026-12-04/report.md`.
 - Machine at start (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; **another user on the card** (3 python
   processes, 16,956 MiB, 100% util). Disk 147 GB free (`df -h /`, 92% used).
