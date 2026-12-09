@@ -36,14 +36,60 @@ steps, 4 episodes: PennPAL, RAIL, GuptaLab, CLVR); with `"XYZ"` it drifts 15–1
   If DROID's adapter mounts the 2F-85 square to the flange, every sim replay so far has had its jaw rotated 45° about the
   approach axis.
 
-**2. By eye, before measuring** (`runs/a1-gripper/test_full/crops.jpg`; PennPAL steps 20, 45, 57, 70, 100; rolls −45,
-0, +45, +90° about the hand z axis): at step 20 the real fingers are seen edge-on (narrow silhouette); θ = +45° renders
-it narrow, θ = 0 (current) wide. At steps 57 and 100 the θ = +45° outline follows the real gripper body. **Not a
-measurement**; the per-step IoU / tip / angle numbers come from the SAM 3 masks (GPU, queued).
+**2. Real gripper masks.** SAM 3 (GPU, 55 s + 51 s, peak 6,339 MiB whole card, no other user) found **no instance**
+for "robot gripper" in any frame of PennPAL or RAIL at confidence 0.3. A prompt test on every 5th frame (52 frames)
+found nothing for "gripper", "robotic gripper", "parallel gripper", "gripper fingers" or "claw" either; "robot hand"
+returned the whole arm (checked by eye). "robot arm" is found in every frame and, by eye, covers arm + gripper (plus the
+wrist-camera bracket, and the tape once it is held). **Fallback, fixed before any comparison:** real gripper mask =
+SAM 3 "robot arm" ∩ (union over all 37 sim rolls of the sim gripper silhouette, dilated 8 px at 640×360). The union over
+every roll keeps the region roll-neutral; a held object near the fingers can leak in. This deviates from the requested
+"robot gripper" prompt because that prompt returns nothing.
 
-**Prepared, waiting for the GPU:** roll sweep −90…+90° in 5° steps rendered for every step of PennPAL and RAIL (CPU,
-`a1_render_gripper.py`); `a1_sam3_gripper.py` ("robot gripper", "robot arm"; instance picked by overlap with the sim
-robot dilated 40 px); `a1_measure.py` (definitions in its docstring, fixed before any mask exists).
+**3. Per step** (`probes/a1_measure.py --gripper-from arm`; sim = robosuite's 2F-85 rendered through the KarlP camera at
+the recorded joints and gripper opening, roll θ about the hand z axis swept −90…+90° in 5° steps; figures
+`figures/a1_PennPAL_per_step.png`, `figures/a1_RAIL_per_step.png`):
+
+| | PennPAL | RAIL |
+|---|---|---|
+| steps with gripper in view (valid) | 107 of 123 | 108 of 134 |
+| whole-robot IoU, median | **0.71** | **0.46** |
+| gripper IoU, θ = 0 (current mount), median | 0.55 | 0.17 |
+| gripper IoU, best θ per step, median | 0.61 | 0.29 |
+| best **fixed** roll over the episode (mean IoU) | **+40°** (curve peaks +45°: 0.597 vs 0.515 at 0°) | −45° (flat: 0.16–0.30 at every roll) |
+| approach phase (gripper open, nothing held) | steps 16–55: best roll +35…+50°; IoU ≈ 0.70 vs 0.40 at θ = 0; fingertip error ≈ 5 px vs 35–60 px | not readable (arm off) |
+| after the grasp | best roll scatters −20…+55° (mask includes the held tape; closed jaw is near-symmetric) | |
+| fingertip error, median θ = 0 / best θ (px, 1280×720) | 32 / 28 | 47 / 34 |
+| closing-axis angle sim vs real, median (image) | −12° | −39° |
+| **at the grasp step** (PennPAL 57, RAIL 64) | IoU 0.56 → 0.64 (θ* = −10°), tip 14.6 px, angle −25° | IoU 0.18 → 0.27 (θ* = −25°), tip 42 → 26 px, angle −40° |
+
+**4. Is the arm itself off?** (`probes/a1_arm_shift.py`: the image shift of the whole sim robot that best matches SAM 3's
+robot mask, per step.)
+- **PennPAL:** 10 px right, 0 px down (full res), **1.0 cm** at the gripper (median over 107 steps); at the grasp 1.0 cm.
+  IoU 0.727 → 0.735 after the shift: the arm lines up.
+- **RAIL: the arm is off.** **52 px right, 16 px down, 5.5 cm at the gripper** (median over 108 steps, consistent over the
+  whole episode); at the grasp 5.4 cm sideways, 1.2 cm vertical. IoU 0.46 → **0.72** after the shift. RAIL's robot is an
+  FR3 modelled as robosuite's Panda, and KarlP's score for it is 0.91, so either the FR3/Panda difference or the
+  calibration is off for this episode; not separated. The calibration source was not changed. **This is likely the
+  "≈3.5 cm sideways error" that §4b blamed on reconstruction.**
+- Figure `figures/a1_robot_overlay.jpg` (cyan: SAM 3 robot; red: sim robot, θ 0; yellow: sim gripper, θ +45°).
+
+**5. Cause and fix.** The PennPAL approach phase, where the measurement is clean, says the real 2F-85 is rolled about
++45° from robosuite's mount. +45° is exactly what cancels robosuite's −45° Franka-*hand* offset (part 1), i.e. a 2F-85
+mounted square to the flange, as DROID's recorded EE frame is. Taken as a **convention error**: new option
+`d1_droid_replay.py --mount-roll 45` (jaw pads, or the 2F-85, mounted on a body rolled 45° about the hand z axis; the
+value is the convention, not the fitted number; `af81193`). Roll 0 reproduces last week exactly.
+
+**§4b replays re-run with the fix** (§4b jaw, gravcomp, binary grip; no video):
+
+| scene | s | forces | **last week (θ 0)** plain | **θ +45°** plain | θ +45° with assist |
+|---|---|---|---|---|---|
+| PennPAL stereo + snap, demo-calibrated | 0.90 | 20, 30, 40, 50, 60, 80, 100 N | 3 of 7 | **7 of 7** (lift 11.8–12.0 cm; grip site 1.7–1.8 cm from the tape) | 7 of 7 |
+| PennPAL stereo + snap | 1 | same 7 | 0 of 5 | 0 of 7 (pads never touch: 6.6 cm away) | 0 of 7 |
+| PennPAL stereo + snap + robot-referenced (A2) | 1 | 20, 30, 40 N | 0 of 3 (θ 0, A2) | 0 of 3 (both pads touch, lift 0.2–0.3 cm) | **3 of 3** |
+| RAIL monocular, demo-calibrated | 0.69 | 20, 30, 40 N | 0 of 10 (pads never on the carrot) | 0 of 3: **both pads now on the carrot**, lift 2.5–3.3 cm, then dropped | 0 of 3 (carried, released outside the pot) |
+
+Runs `runs/a1-fix/`. With the mount fixed, every force from 20 to 100 N holds the tape in the demo-calibrated scene;
+the narrow 20–40 N window of last week was the mount. A3 was re-run with the fix (§A3, "re-run with the A1 mount fix").
 
 ## A2. Depth (partial)
 
@@ -162,6 +208,31 @@ grasp (one pad inside the roll's hole, one outside) tolerates less than 0.5 cm i
 no-demo scene is still 3.2 cm off in exactly that direction, which is the horizontal part of a depth error (the camera
 looks along the closing axis). The robot-referenced correction halves the error (5.8 → 3.2 cm) but does not reach the
 tolerance. These numbers use the current (θ = 0) jaw mount; A1 may change the closing axis, and then A3 is re-run.
+
+### A3 re-run with the A1 mount fix (`--mount-roll 45`, `a3_sweep.py` @ `af81193`, 222 replays, 0 errors; `runs/a3/sweep-roll45`)
+Same rules. With the jaw rolled 45°, the closing axis at the tape is (−0.424, −0.905, 0) and across is (0.905, −0.424, 0);
+ray and closing are now **26°** apart (was 30°).
+
+| direction (plain, 20 / 30 / 40 N) | −3 | −2 | −1 | −0.5 | +0.5 | +1 | +2 | +3 cm | **tolerance −/+** | last week's mount (θ 0) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ray | SSS | SSS | SSS | SSS | SSS | ... | ..S | SS. | ≥ 3 / **0.5** | ≥ 3 / 1.0 |
+| closing | SSS | SSS | SSS | SSS | SSS | S.. | S.. | .S. | ≥ 3 / **0.5** | ≥ 3 / < 0.5 |
+| across | ... | SSS | SSS | SS. | SSS | SSS | ... | ... | 2.0 / 1.0 | 1.0 / 2.0 |
+| vertical | ... | ... | SS. | SSS | SSS | SSS | SSS | .SS | 1.0 / ≥ 3 | 0.5 / ≥ 3 |
+
+Friction (unshifted, plain): 0.3 → . S S (θ 0: . . .); 0.5, 0.8, 1.0, 1.5 → S S S.
+With the assist, 11 of 111 runs fail. Three are vertical −3 cm (the pads never reach the tape). The other 8 lift and
+carry the tape (lift 11.4–13.2 cm) and then **miss the container**: after release the tape ends up about 1.7 cm past the
+plate's far edge (e.g. friction 0.5, 30 N: centre y 0.280 vs plate max 0.264). DROID's release point is only 3–6 cm
+inside that edge, and with tape priority the swept friction also applies against the plate, so low friction lets it slide
+off. The θ 0 sweep had no such failures.
+
+**A2 error on the new axes** (same tape offsets): stereo + snap: ray +5.7, closing **+5.5**, across +2.7 cm;
+robot-referenced: ray +2.7, closing **+3.1**, across +1.5, table +1.3 cm. Both are still far beyond the +0.5 cm closing
+tolerance, which matches the replays (robot-referenced scene at s = 1: 0 of 3 plain at θ +45°, A1 §5).
+
+**Reading (unchanged by the fix):** friction is not the limit. The plain grasp fails because the tape is placed
+3 cm too far along the jaw's closing axis, and that error is the horizontal part of a depth error.
 
 **Selection result** (`probes/a5_select_episodes.py`, `b9dcad5`): 9,720 episodes pass step 1, 1,082 pass steps 2–3;
 60 were looked at in shuffle order: 19 skipped for no stereo MP4 (step 6), 28 rejected at steps 2–7, 8 accepted,
