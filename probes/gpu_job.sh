@@ -8,8 +8,9 @@ P=$(dirname "$(realpath "$0")")
 mkdir -p "$LOG"
 "$P/gpu_wait.sh" "$LOG/gpu_waits.log"
 exec 9>~/vla-recon/.gpu_big.lock; flock 9
+"$P/gpu_wait.sh" "$LOG/gpu_waits.log"  # re-check after the lock: waiting for it can take an hour
 base=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits)
-nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 1000 > "$LOG/vram_$NAME.csv" & SMI=$!
+nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 1000 > "$LOG/vram_$NAME.csv" 9>&- & SMI=$!
 t0=$(date +%s)
 nice -n 10 "$@" > "$LOG/$NAME.log" 2>&1 9>&-
 rc=$?

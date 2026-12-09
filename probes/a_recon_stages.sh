@@ -18,13 +18,16 @@ set -a; . ~/Desktop/data-engine-SOL/.env; set +a
 cd "$REPO"
 for s in $STAGES; do
   stamp=$(mktemp "$RUN/.stamp.XXXX")
+  exec 9>~/vla-recon/.gpu_big.lock; flock 9
+  ~/Desktop/data-engine-SOL/probes/gpu_wait.sh "$RUN/gpu_waits.log"  # re-check after the lock (waiting for it can be long)
   base=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits)
-  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 1000 > "$RUN/stage_logs/vram_$s.csv" &
+  nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 1000 > "$RUN/stage_logs/vram_$s.csv" 9>&- &
   SMI=$!
-  t0=$(date +%s)
-  flock ~/vla-recon/.gpu_big.lock nice -n 10 bash scripts/pipeline/A_reconstruction/run.sh --no-stream --scene-name "$SCENE" --video-fpath "$VIDEO" \
-    --include "$s" -- s7_mesh.low_vram=true "$@" > "$RUN/stage_logs/stage_$s.log" 2>&1
+  t0=$(date +%s)  # from taking the lock: "time" no longer includes waiting for it
+  nice -n 10 bash scripts/pipeline/A_reconstruction/run.sh --no-stream --scene-name "$SCENE" --video-fpath "$VIDEO" \
+    --include "$s" -- s7_mesh.low_vram=true "$@" > "$RUN/stage_logs/stage_$s.log" 2>&1 9>&-
   rc=$?
+  exec 9>&-
   kill $SMI 2>/dev/null; wait $SMI 2>/dev/null
   peak=$(sort -n "$RUN/stage_logs/vram_$s.csv" | tail -1)
   find "Data/$SCENE" -type f -newer "$stamp" | sed "s|Data/$SCENE/||" | sort > "$RUN/stage_logs/outputs_$s.txt"
