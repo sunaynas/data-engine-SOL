@@ -130,11 +130,12 @@ def add_parallel_jaw(child, force_N, friction):
 
 
 def build(spec, c2b, K_droid, W_d, H_d, weld_object=None, gripper="robotiq", pj_force=40.0, pj_friction=(1.0, 0.005, 0.0001),
-          arm_gravcomp=False):
+          arm_gravcomp=False, robot_dz=0.0):
     W, H = 448 * r1.UP, 252 * r1.UP
     parent = mujoco.MjSpec.from_string(r1.build_xml(spec, W, H))
     c2w = np.asarray(spec["cam2world"])
     T_wb = c2w @ np.linalg.inv(c2b)
+    T_wb[2, 3] += robot_dz  # A3: vertical offset of the robot relative to the whole scene (world z)
     robot = Panda()
     robot.add_gripper(NullGripper() if gripper == "parallel" else Robotiq85Gripper())
     child = mujoco.MjSpec.from_string(robot.get_xml())
@@ -213,6 +214,15 @@ def main():
     ap.add_argument("--pj-force", type=float, default=40.0, help="parallel: target squeeze per pad (N); 2F-85 spec 20-235 N")
     ap.add_argument("--pj-friction", default="1.0 0.005 0.0001", help='parallel: pad "slide torsion roll" friction')
     ap.add_argument("--arm-gravcomp", action="store_true", help="gravity compensation on robot and gripper bodies (Fix 4b)")
+    # A3 (Dec 8): placement and friction sweeps
+    ap.add_argument("--shift-object", default=None, help='"dx dy dz" world metres added to the moved object\'s start '
+                    'position (after any --scale)')
+    ap.add_argument("--shift-scene-z", type=float, default=0.0, help="raise the whole scene (supports and objects) by this "
+                    "much relative to the robot (implemented by lowering the robot), metres")
+    ap.add_argument("--object-friction", type=float, default=None, help="sliding friction of the moved object's geoms, "
+                    "with geom priority 1 so it overrides the other geom's value in every contact (MuJoCo 3.3.1 takes the "
+                    "max of the two otherwise; checked)")
+    ap.add_argument("--no-video", action="store_true", help="skip rendering (faster sweeps)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -235,9 +245,13 @@ def main():
         scale_info["s"] = float(args.scale)
     if scale_info["s"] != 1.0:
         spec = scale_spec(spec, scale_info["s"])
+    if args.shift_object:
+        oi = int(args.object[1:])
+        spec["objects"][oi]["init_pos"] = (np.asarray(spec["objects"][oi]["init_pos"]) +
+                                           np.array([float(x) for x in args.shift_object.split()])).tolist()
     m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"], gripper=args.gripper,
                          pj_force=args.pj_force, pj_friction=[float(x) for x in args.pj_friction.split()],
-                         arm_gravcomp=args.arm_gravcomp)
+                         arm_gravcomp=args.arm_gravcomp, robot_dz=-args.shift_scene_z)
     (args.out / "model.xml").write_text(xml)
     an0 = names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu)
     PJ = args.gripper == "parallel"
@@ -269,6 +283,11 @@ def main():
         m.geom_condim[pads] = args.pad_condim
     if args.noslip is not None:
         m.opt.noslip_iterations = args.noslip
+    if args.object_friction is not None:
+        bo_f = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, args.object)
+        ogf = np.arange(m.body_geomadr[bo_f], m.body_geomadr[bo_f] + m.body_geomnum[bo_f])
+        m.geom_friction[ogf, 0] = args.object_friction
+        m.geom_priority[ogf] = 1
     gripper["applied"] = {"kp": args.grip_kp, "force_limit_Nm": args.grip_force, "pad_friction": args.pad_friction,
                           "pad_condim": args.pad_condim, "noslip_iterations": args.noslip}
     d = mujoco.MjData(m)
@@ -360,6 +379,8 @@ def main():
         d.qvel[va] = qd
 
     def grab(k):
+        if args.no_video:
+            return
         rend.update_scene(d, camera="droid", scene_option=vopt)
         sim = rend.render().copy()
         real = np.array(Image.fromarray(reader.get_data(min(k, n_frames - 1))).resize((VID_W, VID_H)))
@@ -376,7 +397,7 @@ def main():
     p_obj1, p_con1 = d.xipos[bo].copy(), d.xipos[bc].copy()
     grab(0)
 
-    grip_log, vmax, fbuf = [], [0.0], np.zeros(6)
+    grip_log, vmax, fbuf, pad_mu = [], [0.0], np.zeros(6), [None]
 
     def finger_force(body):
         """summed contact normal force (N) of the left and right finger geoms on `body`."""
@@ -385,6 +406,7 @@ def main():
             c = d.contact[ci]
             for k_s, side in enumerate(("left", "right")):
                 if (c.geom1 in fingers[side] and m.geom_bodyid[c.geom2] == body) or (c.geom2 in fingers[side] and m.geom_bodyid[c.geom1] == body):
+                    pad_mu[0] = float(c.friction[0])
                     mujoco.mj_contactForce(m, d, ci, fbuf)
                     out[k_s] += abs(float(fbuf[0]))
         return out
@@ -441,11 +463,14 @@ def main():
             "max_per_finger": round(float(max(max(a, b) for _, a, b in grip_log)), 1),
             "p95_per_finger": round(float(np.percentile([max(a, b) for _, a, b in grip_log], 95)), 1)},
         "object_max_speed_mps": round(vmax[0], 3),
+        "a3": {"shift_object_m": args.shift_object, "shift_scene_z_m": args.shift_scene_z,
+               "object_friction": args.object_friction, "pad_object_contact_friction_used": pad_mu[0]},
         "recorded_ee_vs_sim_grip_site_mean_m": round(float(np.linalg.norm(site_base - ee_rec, axis=1).mean()), 4),
     }
-    imageio.mimwrite(args.out / "replay_real_vs_sim.mp4", frames, fps=HZ, macro_block_size=1)
-    for k in (0, k_grasp or 0, T - 1):
-        Image.fromarray(frames[k]).save(args.out / f"frame_{k:03d}.png")
+    if frames:
+        imageio.mimwrite(args.out / "replay_real_vs_sim.mp4", frames, fps=HZ, macro_block_size=1)
+        for k in (0, k_grasp or 0, T - 1):
+            Image.fromarray(frames[k]).save(args.out / f"frame_{k:03d}.png")
     np.savez_compressed(args.out / "traj.npz", obj=obj_traj, grip_site=site_traj, q=q, g=g_cmd)
     (args.out / "replay.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))

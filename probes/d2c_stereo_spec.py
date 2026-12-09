@@ -82,6 +82,8 @@ def main():
     ap.add_argument("--karlp", required=True, type=Path)
     ap.add_argument("--objects", required=True, help='JSON body -> mask name, e.g. {"o1":"tape","o0":"plate"}')
     ap.add_argument("--thick", type=float, default=0.04)
+    ap.add_argument("--depth-scale", type=float, default=1.0,
+                    help="multiply the stereo depth by this before any fit (A2: robot-referenced correction)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -89,7 +91,7 @@ def main():
     st = json.loads((args.stereo / "stereo.json").read_text())
     meta = json.loads(next(args.episode_dir.glob("metadata_*.json")).read_text())
     c2b = cam2base_matrix(np.asarray(json.loads((args.karlp / "cam2base_extrinsics.json").read_text())[meta["uuid"]][st["serial"]]))
-    depth = np.load(args.stereo / "depth_000.npy")
+    depth = np.load(args.stereo / "depth_000.npy") * args.depth_scale
     sc = st["scale"]
     fx, cx, fy, cy = st["K_full"]
     K = [fx * sc, cx * sc, fy * sc, cy * sc]
@@ -103,7 +105,7 @@ def main():
         return m[np.ix_(ys, xs)]
 
     w2c_sf = np.linalg.inv(np.asarray(spec["cam2world"]))
-    fit = {"stereo": str(args.stereo), "baseline_m": st["baseline_m"], "objects": {}}
+    fit = {"stereo": str(args.stereo), "baseline_m": st["baseline_m"], "depth_scale": args.depth_scale, "objects": {}}
 
     # 3) table in the base frame
     Pt_c = backproject(depth, binary_erosion(mask_at_depth_res("table"), iterations=2), K)
