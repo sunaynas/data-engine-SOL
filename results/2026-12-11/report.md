@@ -437,7 +437,7 @@ closing axis the pads still do not get around it (A3). Friction and mass are not
 PennPAL: plate → **thin_plate**, roll of tape → **ring**. Reasons quoted in `data/b2_choices_*.json`. "pan … upside down,
 covering the wok" (seed 0) is how the reconstruction posed it, not the real scene (an upright wok). "Rice cooker: open
 top" is wrong (it has a lid). Over the three seeds only the trash bag changes (seed 1: solid). Clip B: lid → thin_plate, plates →
-thin_plate, gas stove → solid (Qwen 2 calls queued after; all whole-card peaks ≈ 17.6–17.8 GB).
+thin_plate, gas stove → solid (GPU 11 s and 9 s, whole-card peaks 17.8 / 17.7 GB, no other user).
 
 **EPIC 1096** (start = after the placement search; settle 2 s; IoU vs the 5 reference masks, as in B3):
 
