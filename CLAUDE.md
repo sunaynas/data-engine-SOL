@@ -15,7 +15,9 @@ Current goal (fall sprint): a sign of life by late October. N real clips → X v
 - **Training target:** SmolVLA (`lerobot/smolvla_base` or `lerobot/smolvla_robocasa`). Read protocol §7.4 before trusting any eval number.
 - **Extraction:** Gemini API with structured output into a pydantic `GoalScript`. No local perception models.
 
-**Cut until winter — do not build, scaffold or stub these:** contact stack (hand pose, contact state, depth, segmentation), asset generation (EmbodiedGen / TRELLIS), OMPL planner, VLM semantic-verification filter, V-JEPA probe.
+**In scope from 2026-12-08:** grasp retargeting from the video's hand pose (hand-pose model → parallel-jaw grasp: jaw centre, closing axis, width). Hand pose is no longer cut.
+
+**Cut until winter — do not build, scaffold or stub these:** the rest of the contact stack (contact state, depth, segmentation), asset generation (EmbodiedGen / TRELLIS), OMPL planner, VLM semantic-verification filter, V-JEPA probe.
 
 **Superseded — ignore if you see it in older notes:** OpenVLA as the training target, robomimic HDF5 output, the `src/…` layout from the August repo-setup prompt, generated assets in an early milestone.
 

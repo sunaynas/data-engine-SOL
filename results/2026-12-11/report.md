@@ -19,7 +19,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
 | B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
-| C | Grasp from hand pose | not started | | §C |
+| C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
 ## A1. Is the robot where the video says? (partial: real-gripper masks wait for the GPU)
 
@@ -423,4 +423,14 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
   and **held our GPU lock for ~1 h**, so the card sat idle for us from 00:06 to 00:48 while it was free. Found and
   killed at 01:04; the new wrappers close the lock descriptor for the sampler. Fix `a065ead` / `6b8b316`: every GPU step now re-checks after taking the lock (`gpu_job.sh`,
   `gpu_locked.sh`, `a_recon_stages.sh`), and memory and time are sampled only while the lock is held.
+
+## C. Grasping groundwork (done early, while the GPU was held by another user)
+- **CLAUDE.md:** the "cut until winter" line now says grasp retargeting from the video's hand pose is in scope from
+  2026-12-08; the rest of the contact stack stays cut.
+- **Inventory** (2026-12-09 02:10): no hand-pose model is installed. Checked every Python env (`ie`, `simfoundry`,
+  `any6d`, `da3`, `hunyuan`) for `hamer`, `wilor`, `mediapipe`, `smplx`, `manopth`, `mano`, `frankmocap`, and the
+  disk under `~` and `/` (depth ≤ 4) for HaMeR / WiLoR / MANO files: none.
+- **Installing one is blocked:** HaMeR and WiLoR both need the MANO hand model (`MANO_RIGHT.pkl`), which is distributed
+  only after registration and accepting its license at mano.is.tue.mpg.de. Not approved this week.
+- Not run: hand detection per frame and the derived grasp on EPIC 1096.
 
