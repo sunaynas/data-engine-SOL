@@ -13,7 +13,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (focal length 1.44× too long, scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
-| A5 | DROID baseline (~8 episodes) | running: 1 of 8 reconstructed and replayed, episode 2 reconstructing | PennPAL: 0 of 5 conditions (mapping rule picked the wrong "tape"; SAM 3 found no "masking tape", so no stereo). On the right body, mono robot-ref is 7.8 cm off | §A5 |
+| A5 | DROID baseline (~8 episodes) | running: 4 of 8 done (1 had no scene), episode 5 reconstructing | **0 successes in every condition so far**, by the rule and by eye. Closest: GuptaLab stereo + robot-ref 2.1 cm off (cube released beside the 3 cm target). Failures are geometry, not grip: 4–30 cm off at the grasp | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
@@ -193,24 +193,33 @@ Every episode considered (accepted or rejected, with the step that rejected it) 
   outside). The grip-site-to-object distance at k_g is reported for every replay.
 
 ### A5 results (running: 1 of 8 episodes reconstructed; table rebuilt as each finishes, `probes/a5_table.py`)
-Cell = plain / assist: S, or the failure mode with the grip-site-to-object distance at the grasp step. Every
+Cell = plain / assist (one entry when both are the same): S, or the failure mode with the grip-site-to-object
+distance at the grasp step. Tables are regenerated from `runs/a5*/table.json` by `probes/a5_report_tables.py`. Every
 episode counts in every condition's denominator; a condition that could not run is a failure, with its reason.
 
+<!-- a5:rule -->
 | episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
 |---|---|---|---|---|---|
-| PennPAL 2023-04-29 18:21:36 | never touched (75.6 cm) / same | never touched (65.0 cm) / same | not run (no mask) | not run (no mask) | not run (no mask) |
-| GuptaLab 2023-05-19 10:59:41 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
-| **success, plain / assist** | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 |
+| PennPAL 2023-04-29_182136 | never touched (75.6 cm) | never touched (65.0 cm) | not run (no mask) | not run (no mask) | not run (no mask) |
+| GuptaLab 2023-05-19_105941 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
+| IRIS 2023-04-27_141413 | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) |
+| CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
+| **success, plain / assist** | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 |
+<!-- /a5 -->
 
 **Second table: bodies chosen by eye** (deviation decided at 03:10 after episodes 1–2 showed the string rule failing
 on both, before any other A5 replay; applied to all 8; `probes/a5_chain_eye.sh` reuses each episode's GPU outputs,
 SAM 3 masks still prompted with the instruction's nouns; choices and reasons in `data/a5/eye_map.json`):
 
-| episode (by-eye X / Y) | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
+<!-- a5:eye -->
+| episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
 |---|---|---|---|---|---|
-| PennPAL (black roll / plate) | never touched (21.8 cm) / same | dropped (7.8 cm) / same | not run (no mask) | not run (no mask) | not run (no mask) |
-| GuptaLab 10:59:41 (orange cube / green cube) | never touched (9.2 cm) / same | never touched (29.5 cm) / same | never touched (6.9 cm) / same | dropped (2.1 cm) / **missed** | dropped (4.7 cm) / same |
-| **success, plain / assist** | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 |
+| PennPAL 2023-04-29_182136 (o4 / o1) | never touched (21.8 cm) | dropped (7.8 cm) | not run (no mask) | not run (no mask) | not run (no mask) |
+| GuptaLab 2023-05-19_105941 (o0 / o1) | never touched (9.2 cm) | never touched (29.5 cm) | never touched (6.9 cm) | dropped (2.1 cm) / missed (2.1 cm) | dropped (4.7 cm) |
+| IRIS 2023-04-27_141413 (o1 / o0) | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) |
+| CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
+| **success, plain / assist** | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 |
+<!-- /a5 -->
 
 **PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;
 stage 5 57 min, peak 23.9 GB whole card. Chain GPU steps: stereo 10 s (3.9 GB), SAM 3 masks 17 s (6.3 GB), DA3 13 s
@@ -235,6 +244,15 @@ The rule found no body ("orange cube" vs "orange block"). By eye: the best is st
 grasp; with assist the cube is carried and released next to the green cube (a 3 cm target). Demo-calibrated is
 4.7 cm off (the scale fix corrects distance from the camera, not sideways error). The mono robot-referenced scale
 (0.487) made the mono scene worse here (9.2 → 29.5 cm).
+**IRIS 2023-04-27 14:14:13 (episode 3)** ("put the yellow pen in the cup"; the rule's mapping matches by eye):
+the pen (1.7 cm thick, 15 cm long) got **48 stereo points**, and the snap's ICP diverged: scale ×3.42, translation
+2.0 m, so the stereo scene's pen is 2.6× too big (`stereo_fit.json`). That explains c3–c5 at ~12 cm off. The cup is
+left floating 3.4 cm above the table. Mono robot-referenced is the closest (4.1 cm, dropped). The snap step has no
+check on a size change this large; noted under Open questions rather than changed mid-run.
+
+**CLVR 2023-05-18 19:12:02 (episode 4): no scene.** SimFoundry's stage 3 rejected the ground plane ("got tilted
+floor: −0.19", fixed threshold) after 30 s; under the fixed settings this counts as not run in all conditions.
+
 - **Bug fixed on the way** (`9ea5cda`): the table-plane refit in `r3_env_fit.py` used a full SVD, which on this
   episode's 63k table points tried to allocate 30 GB and was killed (the official chain's stereo would have failed
   the same way). Reduced SVD, identical normal (checked, difference 0.0).
