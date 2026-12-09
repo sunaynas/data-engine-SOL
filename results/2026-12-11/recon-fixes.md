@@ -322,3 +322,20 @@ Same 10 errors (5 c11 scenes, object at grasp, container at release; horizontal 
 Score = rms of the horizontal residual (all 10 points, x and y), vs rms with no model. A model **explains** the bias if
 it cuts rms by ≥ 30 % and beats the other two by ≥ 20 %; otherwise inconclusive with n = 10. Leave-one-scene-out rms is
 reported too (a model that only wins in-sample does not count). No scene is rebuilt from these fits.
+
+## The sideways bias: result (`probes/f_sideways_models.py`, `runs/fix/sideways_models.json`)
+| model | rms in-sample | rms leave-one-scene-out | fit |
+|---|---|---|---|
+| none | 3.89 cm | 3.89 cm | |
+| B constant in base frame | 2.67 (−31 %) | 3.06 (−21 %) | (−1.3, −2.5) cm |
+| Y calibration yaw | 3.04 (−22 %) | 3.09 (−21 %) | θ = −1.8° |
+| G yardstick offset in gripper frame | 3.41 (−12 %) | 4.57 (worse than none) | |
+
+**By the rule: inconclusive.** No model cuts rms by 30 % and beats the others by 20 %. Y and B are tied out of sample.
+- **What the data do say:** G gets worse out of sample, so the gripper-frame yardstick offset is unlikely. The bias is
+  in the scene or the calibration, not the metric.
+- Most of the remaining rms is the two grasped cups' 5–6 cm along-ray error, which none of these models address.
+- n = 10 from 5 scenes cannot separate a 1.8° camera yaw from a constant shift. **The decisive test does not use the
+  objects:** measure the calibration on the robot itself. Overlay the arm rendered with KarlP's cam2base on the real arm
+  in several frames (D0 did this by eye), and fit the yaw/shift that best aligns the silhouettes. A yaw of ~1.8° would
+  show up as a ~2 cm shift at the arm's range.
