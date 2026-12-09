@@ -78,7 +78,7 @@
  "producer": {
   "model_id": "hand-written",
   "prompt_hash": "none",
-  "pipeline_git_sha": "dd7676d",
+  "pipeline_git_sha": "cfdba57",
   "created_at": "2026-11-06T00:00:00Z"
  }
 }

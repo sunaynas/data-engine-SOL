@@ -17,3 +17,10 @@ __pycache__/
 # secrets
 .env
 logs/
+
+# Dataset frames and figures built from them (EgoDex/EPIC/DROID licences): kept local, not published
+docs/presentation/
+docs/sessions/*-frames/
+docs/sessions/s2-explainer.html
+results/*/figures/
+reports/*/figures/
