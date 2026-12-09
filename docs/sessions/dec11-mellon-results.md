@@ -21,8 +21,8 @@ estimated.
 
 ## Numbers (with denominators)
 - **A5 success: 0 of 8 in every condition**, plain and with assist, by rule and by eye. Median grip-site-to-object
-  distance at the grasp (by eye): mono 21.8 cm (n = 6), mono + known focal 20.1 (6), mono robot-ref 10.5 (5),
-  stereo + snap 6.9 (4), stereo + snap robot-ref 7.0 (4), demo-calibrated 4.7 (4; upper bound, uses the demo).
+  distance at the grasp (by eye): mono 18.6 cm (n = 6), mono + known focal 15.6 (6), mono robot-ref 10.5 (5),
+  stereo + snap 6.8 (4), stereo + snap robot-ref 6.7 (4), demo-calibrated 3.9 (4; upper bound, uses the demo).
   Tolerance along the closing axis (A3): +0.5 cm.
 - **A5 losses before the replay:** 1 of 8 no scene (CLVR, stage 3 tilted floor); fixed body-mapping rule failed on
   4 of 7; the stereo snap mis-scaled objects in 5 of 6 stereo episodes (×0.67 to ×2.6).

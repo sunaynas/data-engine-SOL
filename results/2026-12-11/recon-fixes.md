@@ -56,3 +56,75 @@ recorded.
 
 **GPU:** every GPU step checks `nvidia-smi` for other users right before it starts (`gpu_locked.sh`, re-checked after
 the lock is taken); CPU work continues while anyone else is on the card.
+
+## Results on the 7 A5 episodes with a scene (run Dec 9, 15:13–15:20; code `a6193b3`)
+
+Runs `runs/fix/<episode>/` (F2, F3 outputs), `runs/fix-auto/`, `runs/fix-eye/`; tables `runs/fix/table_{auto,eye}.{md,json}`
+(`probes/a5_table.py --conds …`). GPU: F2 9–10 s per episode (whole-card peak 4.5–6.4 GB), F3 9–18 s (17.6 GB), each
+behind `gpu_locked.sh`, nobody else on the card. Replays on CPU. **Success: 0 of 8 in every condition, plain and with
+assist, with both body mappings.**
+
+**F2, body mapping.** Agrees with the by-eye map on **6 of 7** episodes (the A5 string rule: 3 of 7). On PennPAL, SAM 3
+finds no "masking tape" in the stage-5 frame (as in A5's stereo masks), so F2 falls back to the string rule and takes
+the 4 cm tape scrap (o2) instead of the roll (o4). The auto and by-eye tables are identical on the other 6.
+
+**F1 and F3, by eye bodies** (median grip-site-to-object distance at the grasp, plain, over replays whose scene did not
+break; "broke" = an object moved > 5 cm in the settle):
+
+| | c1 mono | **c7 mono × s_prior (F3)** | c3 stereo + snap | **c8 stereo + snap, depth scale (F1)** | c2 mono robot-ref | c4 stereo robot-ref |
+|---|---|---|---|---|---|---|
+| median distance | 18.6 cm (n = 6) | **18.9 cm** (6) | 6.8 cm (4) | **6.6 cm** (5) | 10.5 cm (5) | 6.7 cm (4) |
+| scenes broken in the settle | 1 | 1 | 2 | **1** | 2 | 2 |
+| success | 0 of 8 | 0 of 8 | 0 of 8 | 0 of 8 | 0 of 8 | 0 of 8 |
+
+(Per-episode c1–c4 distances are identical to A5 under the same bodies. A5's report first gave 21.8 cm for the c1
+median; that was a median error, corrected to 18.6 cm.)
+
+Per episode (by eye, plain): see `runs/fix/table_eye.md`. Changes from A5 worth naming:
+- **F1 kept IRIS's scene intact** (A5 stereo: the pen inflated ×2.6 and the scene broke): pen now 9.3 cm long, gripper
+  4.8 cm from it, never touched. **F1 did not save ILIAD**: the 88-point pen, lifted 1.3 cm onto the table, is launched
+  4.2 m in the settle (cause not checked). Elsewhere F1 changes the distance by ≤ 0.6 cm.
+- **F3 did not help:** median 18.9 vs 18.6 cm. It helped where mono was already close (GuptaLab 11:02 5.6 → 3.1 cm;
+  ILIAD 15.3 → 6.6) and hurt elsewhere (GuptaLab 10:59 9.2 → 19.1; AUTOLab 12:38 50.9 → 78.1).
+
+**F3 against the robot** (`s_prior / s_robot`; 1 = as good as the robot reference): 1.26, 1.35, 1.50, 1.75, 1.85, 2.25,
+2.34 (IRIS, ILIAD, PennPAL, GuptaLab 11:02, AUTOLab 12:46, AUTOLab 12:38, GuptaLab 10:59). All answers parsed
+(19 of 19 objects). Typical-size answers per object are in `size_prior.json`; most episodes have only 2 objects, so
+the median is of 2 numbers.
+
+**Observation (not used to change anything): the robot and the objects disagree about the monocular scale.** Stereo
+is within 0.6–15.5 % on the robot (A2), so the stereo/mono depth ratio on each object (`s0` in the snap) is a
+per-object measurement of the mono error. It is 0.92–0.96 on GuptaLab 10:59's cubes, where the robot says 0.49;
+0.64–0.72 on AUTOLab, where the robot says 0.53; 1.01–1.26 on ILIAD (robot 0.90). And the stereo-measured object sizes
+mostly match the size priors (cubes 4.0–5.7 cm vs 2–5 cm; ILIAD mug 10.4 vs 10, pen 14.3 vs 14), so F3's priors are
+not far wrong. DA3's monocular error is not one scale for the whole scene: it is larger on the arm (close to the
+camera) than on the table objects. Two consequences: the robot-referenced mono scale (c2) is a poor correction for the
+objects (it made GuptaLab 10:59 worse in A5, 9.2 → 29.5 cm), and `s_prior / s_robot` above overstates F3's error on
+the objects.
+
+## Held-out episodes: 0 of 2 reconstructed
+Step 7 on the 5 unviewed candidates (frame sheet `runs/a5-select/frame0_sheet_heldout.jpg`): IPRL 23:43:29 rejected
+(> 3 objects on the counter), REAL 14:48:04 rejected (≈ 5 items: board, 2 bolts, pen, mug), ILIAD 15:55:24 rejected
+(the cup is in the sink, not on a table; full drainer), **CLVR 05-15 22:53:34 and CLVR 05-18 19:17:56 accepted**. Only
+2 passed, so 2 were downloaded (24 MB; 9 of the 10 approved episodes used). **Both failed SimFoundry stage 3**
+("tilted floor" −0.128 and −0.180, fixed threshold), like A5's CLVR episode (−0.19). So F1–F3 have **no held-out test**:
+all three CLVR episodes we have are oblique views of a white table that stage 3 rejects. No episode was added after
+the fact.
+
+## Reading
+- **F2 is a real improvement in the harness** (6 of 7 vs 3 of 7 against the by-eye map); its one miss is SAM 3 not
+  finding "masking tape" at all.
+- **F1 removes the worst snap failure** (IRIS no longer breaks) but does not move the median (6.8 → 6.6 cm) or any
+  success. The stereo path's remaining ~5–7 cm is not object size.
+- **F3 does not help on DROID** (18.6 → 18.9 cm). The priors are close to the stereo-measured sizes, but a median of 2
+  objects with ±50 % priors is too noisy, and the mono error differs per object.
+- **Still 0 of 8.** None of the three fixes brings any condition near the 0.5 cm tolerance; the closest no-demo scenes
+  stay at 2–7 cm. What is left is in the open questions below.
+
+## Open questions after the fixes
+1. Where does the remaining 5–7 cm in the stereo scenes come from, if not size? Candidates: the object's centre from a
+   one-sided point cloud (stereo sees only the front), the mesh shape, and the settle. Measurable: object centre vs
+   stereo-point centroid, per object.
+2. DA3's mono error differs between the arm and the table objects (above). Is it depth-dependent (nearer = more wrong)?
+   That would decide whether any single scale, from a robot or a prior, can work.
+3. Stage 3 rejects every CLVR view (3 of 3). Relax the tilt threshold, or let it fail and count it?

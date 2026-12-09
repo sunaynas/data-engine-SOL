@@ -15,16 +15,20 @@ Status: **complete** (started 2026-12-08 22:07, finished 2026-12-09 08:40). Ever
 |---|---|---|---|---|---|---|
 | success (fixed rule) | 0 / 0 of 8 | – (added later) | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 |
 | success (bodies by eye) | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 | 0 / 0 of 8 |
-| median grip-site-to-object distance at the grasp (by eye) | 21.8 cm (n = 6) | 20.1 cm (6) | 10.5 cm (5) | 6.9 cm (4) | 7.0 cm (4) | 4.7 cm (4) |
+| median grip-site-to-object distance at the grasp (by eye)² | 18.6 cm (n = 6) | 15.6 cm (6) | 10.5 cm (5) | 6.8 cm (4) | 6.7 cm (4) | 3.9 cm (4) |
 
 ¹ Uses the demo, so it is an upper bound on the reconstruction, not a reconstruction result. Tolerance along the
 closing axis (A3): about **+0.5 cm**. Not run counts as failure: 1 of 8 had no scene (CLVR, stage 3), and under the
 fixed rule 4 of 7 had no body (scene labels ≠ instruction nouns).
 
+² **Corrected Dec 9, 15:35.** The first version of this report gave 21.8 / 20.1 / 10.5 / 6.9 / 7.0 / 4.7 cm: for an even
+count it took the upper middle value instead of the mean of the two middle values. Recomputed from `runs/a5-eye/table.json`
+with `statistics.median`; no per-episode value or success count changes.
+
 - **Depth (A2, 7 episodes, against the rendered robot):** stereo is 0.6–15.5 % too far (median 4.6 %); the monocular
   scene is **1.11–2.05× too far** (median 1.61×), a different factor each episode. The monocular error lies along the
   camera ray (PennPAL: sideways and vertical ≤ 1.7 cm). Fixing DA3's focal length to the known one barely changes it
-  (c6 s_K 0.88–1.09; 21.8 → 20.1 cm). Scaling by the robot halves it (10.5 cm) but leaves it 20× the tolerance.
+  (c6 s_K 0.88–1.09; median 18.6 → 15.6 cm, 0 successes either way). Scaling by the robot halves it (10.5 cm) but leaves it 20× the tolerance.
   Stereo is closer, but the per-object snap's free scale mis-sized objects in 5 of 6 stereo episodes (×0.67 to ×2.6,
   worst on thin objects with < 300 points), and 2 of those scenes broke in the settle.
 - **Calibration (A1, PennPAL and RAIL only):** at PennPAL the arm lines up with the video within 1.0 cm. The real
@@ -55,7 +59,7 @@ model installable this week (MANO license).
 | A2 | Depth error vs robot ground truth | **done** (PennPAL + 7 A5 episodes) | On the robot, 7 episodes: stereo 0.6–15.5 % too far (median 4.6 %); the monocular scene 1.11–2.05× too far (median 1.61×), a different factor each episode. PennPAL detail: mono 2.25–2.63× too far in a 3-frame call (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | **done** | PennPAL tape: rubber μ 1.2 or plastic μ 0.5 depending on the crop. VLM values change no outcome: PennPAL demo-calibrated 3 of 3 → 2 of 3; A5 0 of 24 → 0 of 24 | §A4 |
-| A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 21.8 cm, robot-ref mono 10.5, stereo 6.9, demo-calibrated 4.7 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
+| A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 18.6 cm, robot-ref mono 10.5, stereo 6.8, demo-calibrated 3.9 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
 | B1 | Seed spread by stage | **Done** (8 variants, 5 objects each) | Stages 6 and 7 change the shapes (box size changes 4–5 of 5 objects by 3–59 %); stage 8's seed does not (0 of 5), but stage 8 is not repeatable at the same seed (strainer 126° / 9 cm on the repeat). Also found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
@@ -268,9 +272,9 @@ episode counts in every condition's denominator; a condition that could not run 
 
   | | mono | mono, known focal | mono, robot-ref | stereo + snap | stereo + snap, robot-ref | demo-calibrated |
   |---|---|---|---|---|---|---|
-  | median distance | 21.8 cm (n = 6) | 20.1 cm (6) | 10.5 cm (5) | 6.9 cm (4) | 7.0 cm (4) | 4.7 cm (4) |
+  | median distance² | 18.6 cm (n = 6) | 15.6 cm (6) | 10.5 cm (5) | 6.8 cm (4) | 6.7 cm (4) | 3.9 cm (4) |
 
-  A3's tolerance along the closing axis is about +0.5 cm.
+  A3's tolerance along the closing axis is about +0.5 cm. (² medians corrected Dec 9, 15:35; see the summary's note.)
 - **"Scene broke"** (an object moved > 5 cm in the settle before the replay) is a reporting label added at 04:50
   after episode 8 showed distances of 200+ m; success counts are unchanged.
 
