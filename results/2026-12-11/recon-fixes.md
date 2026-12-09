@@ -236,3 +236,17 @@ straight down (−plane normal); rotate the object about its centre by the small
 straight down. Recorded: the rotation angle and which face. Known risk, accepted in advance: an object whose two large
 faces are top and bottom (a cup) can be put upside down if the top is nearer. Then F6 (height along the normal) and F5
 (rest on the plane) as before. **Condition c10 = c9 + F7**, same everything else.
+
+## c10 (F4–F7) result, and F8 (rule fixed Dec 9, after c10, before any F8 code)
+**c10 (by eye; auto identical): still 0 of 8, but the first plain grasp of any no-demo DROID scene.** AUTOLab 12:38:
+the blue cup is lifted 11.8 cm and carried **without the assist**, then released 7.3 cm outside the (4.9 cm wide)
+orange cup. Pads now touch and lift in 4 of 5 intact scenes (c8: 1 of 5). Grasp distance: GuptaLab 10:59 2.7 cm (c8 6.6),
+GuptaLab 11:02 3.6 (4.3), AUTOLab 12:38 6.6 (7.0), AUTOLab 12:46 5.2 (6.9), IRIS 6.6 (4.8); median 5.2 (6.6). The
+settle now moves the targets 0.0–0.5 cm (c8: 1.7–3.6), except the pens (IRIS 4.5 cm; ILIAD still launched). The grip
+site is no longer above the objects (−2.8 to +0.1 cm from the top; IRIS pen +1.9). Remaining (`runs/fix/error_breakdown_c10.json`):
+**the cups sit 5.9 cm too far along the camera ray** (unchanged), the cubes 0.6–2.2 cm; the cubes still slide 0.7–2.9 cm.
+
+**F8, refit the position after F7.** F7 turns each object about its centre *after* the stereo fit, but the fit had
+placed that centre so the camera-facing surface of the *tipped* mesh matched the stereo points; once upright, the
+facing surface is somewhere else. F8: after F7, rerun the same translation-only ICP (F1's) between the object's stereo
+points and the camera-facing half of the rotated, scaled mesh; then F6 and F5 as before. **c11 = c10 + F8.**
