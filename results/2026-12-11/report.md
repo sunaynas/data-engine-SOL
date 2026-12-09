@@ -363,8 +363,8 @@ convex hulls / open trays. Seed 0 started with a 53 mm overlap, because the upsi
 than the colander. The collider version was written last week but its 3-seed run was stopped.
 **What ran.** `g_pipeline.sh` with `MV_MASKS=runs/w1-masks-c1096s0` on the same three SimFoundry scenes
 (`c1096_seed0/1/2`); `w2_multiview_fit.py` now scores overlap as the share of collider-surface points inside another
-object's collider (the colliders f5_proxies builds). Code `b9dcad5`; CPU only (8 min to 3 h per seed: the fit used
-~24 cores under `nice`, another job's numpy threads, not capped; later jobs use `OMP_NUM_THREADS`).
+object's collider (the colliders f5_proxies builds). Code `b9dcad5`; CPU only: 17 / 19 / 31 min wall per seed (file times), almost all in the fit, which used ~24 of 30 cores under
+`nice` (numpy threads, not capped; later jobs set `OMP_NUM_THREADS`).
 Runs `runs/b3-mvcol-seed{0,1,2}`; data `data/b3/`.
 
 | EPIC 1096, seeds 0 / 1 / 2 | last week: overlap on visual meshes (§8) | **this week: overlap on colliders** |
