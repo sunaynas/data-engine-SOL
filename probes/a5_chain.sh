@@ -14,10 +14,11 @@
 #   replay         §4b jaw 40 N per pad, --arm-gravcomp, binary grip, --mount-roll 45 (A1 fix), colliders = the scene's
 #                  SimFoundry CoACD hulls (as every DROID replay so far), --assist none and weld; no video
 # Usage: a5_chain.sh <episode_dir> <scene_name> "<X>" "<Y>"     (after a5_recon.sh; writes runs/a5/<scene>/)
+# Optional env: A5_R=<out dir>, A5_BODIES="oX oY" (bodies mapped by eye instead of the rule; see a5_chain_eye.sh)
 set -uo pipefail
 EP=$(realpath "$1"); SCENE=$2; X=$3; Y=$4
 P=$(dirname "$(realpath "$0")"); cd "$P/.."
-R=runs/a5/$SCENE; mkdir -p $R; RA=$(realpath $R)
+R=${A5_R:-runs/a5/$SCENE}; mkdir -p $R; RA=$(realpath $R)   # A5_R: other output dir (by-eye mapping run)
 IE=~/miniconda3/envs/ie/bin/python; SPY=~/miniforge3/envs/simfoundry/bin/python
 SF=~/vla-recon/repos/SimFoundry; KP=~/vla-recon/droid/karlp
 MONO=runs/a5-recon/$SCENE/mjcf/scene_spec.json
@@ -42,6 +43,9 @@ print(f"{a} {b}" if a and b and a != b else "none")
 EOF
 }
 read OX OY <<< "$(map $MONO)"; echo "mono: X=$X->$OX Y=$Y->$OY" >> $R/frames.txt
+if [[ -n ${A5_BODIES:-} ]]; then  # by-eye body mapping (report §A5 deviation): "oX oY" in the mono scene
+  read OX OY <<< "$A5_BODIES"; echo "by-eye mapping overrides: X->$OX Y->$OY" >> $R/frames.txt
+fi
 # --- GPU: stereo depth, masks, mono depth
 [ -f $R/stereo/depth_000.npy ] || (cd $SF && $P/gpu_job.sh d2a $RA $SPY $P/d2a_stereo_depth.py --episode-dir $EP --karlp $KP --frames 0,$KG,$K2 --out $RA/stereo)
 [ -f $R/stereo/masks.npz ] || (cd $SF && $P/gpu_job.sh masks $RA $SPY $P/a5_stereo_masks.py --stereo $RA/stereo --object "$X" --container "$Y")

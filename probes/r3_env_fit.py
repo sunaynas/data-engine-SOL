@@ -41,7 +41,7 @@ def ransac_plane(P, n_iter, tol, normal_ok):
     # least-squares refit on inliers
     Q = P[best_mask]
     c = Q.mean(0)
-    n = np.linalg.svd(Q - c)[2][-1]
+    n = np.linalg.svd(Q - c, full_matrices=False)[2][-1]  # reduced SVD: same normal, no N x N U
     if n @ best[0] < 0:
         n = -n
     d = -n @ c
