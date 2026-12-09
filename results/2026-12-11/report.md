@@ -13,7 +13,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
-| A5 | DROID baseline (~8 episodes) | running: 6 of 8 done (1 had no scene), episode 7 reconstructing | **0 successes in every condition so far**, by the rule and by eye. Closest grasp: AUTOLab 12:46:55 demo-calibrated, 1.1 cm (released 10 cm off the target). Failures are geometry, not grip; the stereo snap mis-scaled an object in 3 of 4 episodes | §A5 |
+| A5 | DROID baseline (~8 episodes) | running: 7 of 8 done (1 had no scene), episode 8 reconstructing | **0 successes in every condition so far**, by the rule and by eye. Closest grasp: AUTOLab 12:46:55 demo-calibrated, 1.1 cm (released 10 cm off the target). Failures are geometry, not grip; the stereo snap mis-scaled objects in 4 of 5 episodes | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
@@ -209,7 +209,8 @@ episode counts in every condition's denominator; a condition that could not run 
 | CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
 | AUTOLab 2023-07-21_123845 | never touched (50.9 cm) | never touched (11.8 cm) | dropped (6.7 cm) / missed (6.7 cm) | dropped (6.4 cm) / missed (6.4 cm) | missed (3.1 cm) |
 | AUTOLab 2023-07-21_124655 | never touched (60.7 cm) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) |
-| **success, plain / assist** | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 |
+| GuptaLab 2023-05-19_110238 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
+| **success, plain / assist** | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 |
 <!-- /a5 -->
 
 **Condition c6 (added Dec 9, 03:55, at the user's request, rule fixed before any c6 replay): mono scene, DA3 focal
@@ -244,7 +245,8 @@ SAM 3 masks still prompted with the instruction's nouns; choices and reasons in 
 | CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
 | AUTOLab 2023-07-21_123845 (o0 / o1) | never touched (50.9 cm) | never touched (11.8 cm) | dropped (6.7 cm) / missed (6.7 cm) | dropped (6.4 cm) / missed (6.4 cm) | missed (3.1 cm) | never touched (53.6 cm) |
 | AUTOLab 2023-07-21_124655 (o0 / o1) | never touched (60.7 cm) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) | never touched (64.8 cm) |
-| **success, plain / assist** | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 | 0 of 6 / 0 of 6 |
+| GuptaLab 2023-05-19_110238 (o1 / o0) | dropped (5.6 cm) | never touched (218.5 cm) | never touched (4.5 cm) | never touched (10.0 cm) | never touched (5.0 cm) | dropped (4.9 cm) |
+| **success, plain / assist** | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 |
 <!-- /a5 -->
 
 **PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;
@@ -285,7 +287,13 @@ The table's "missed" for c5 is therefore "grasped the container". Mono is 51 cm 
 grasp of A5 so far, **c5 demo-calibrated 1.1 cm** off. Plain: pads touch, the cup rises 1.6 cm and slips. With assist:
 carried 13 cm up and released **4.2 cm / 9.9 cm outside** the orange cup's footprint. The snap shrank the orange cup
 to ×0.67 (225 points); its placement, not the grasp, is what fails here.
-**Pattern after 4 stereo episodes:** the snap's free scale wrecked 2 (IRIS pen ×2.6, AUTOLab cup ×1.5) and shrank the container in a third (×0.67). A cap on the
+**GuptaLab 2023-05-19 11:02:38 (episode 7)** ("put the orange block on the green block"; two 3 cm cubes): the rule
+mapped both nouns to o0 ("green block"; the orange one is labelled "red cube"), so no body. By eye X = o1, Y = o0;
+SAM 3's masks are on the right cubes (mean colour checked). Nothing lifts the cube. Closest: stereo + snap 4.5 cm,
+c6 4.9 cm, mono 5.6 cm. The snap scaled both cubes ×1.29 / ×1.41 (166–371 points). **c2's 218.5 cm is a broken scene,
+not a depth miss:** at s = 0.62 the robot base sits 19 cm below the table top, the arm starts inside the table, and
+the first contact flings both cubes (moved 28.5 / 18.8 cm during the settle).
+**Pattern after 5 stereo episodes:** the snap's free scale wrecked 2 (IRIS pen ×2.6, AUTOLab cup ×1.5) shrank the container in a third (×0.67) and grew both cubes ×1.3–1.4 in a fourth. A cap on the
 snap's scale change is the obvious next fix (Open questions).
 
 **CLVR 2023-05-18 19:12:02 (episode 4): no scene.** SimFoundry's stage 3 rejected the ground plane ("got tilted
