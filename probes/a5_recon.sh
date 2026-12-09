@@ -35,7 +35,7 @@ if [[ $FROM == 1b ]]; then
   FRAME=$(ls "$SF/Data/$SCENE/s1_video/frames_subsampled_15/"*.png | sort | head -1)
   cd "$SF"
   "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
-  flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
+  "$P/gpu_locked.sh" "$RUN/gpu_waits.log" nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
   cd - > /dev/null
   FC=$(python3 - "$RUN/object_list/object_list.json" "$X" "$Y" <<'EOF'
 import json, sys

@@ -48,11 +48,11 @@ if [[ $FROM == 3 ]]; then
   echo "frame idx=$IDX $FRAME" | tee "$RUN/frame.txt"
   cd "$SF"
   "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
-  flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
+  "$P/gpu_locked.sh" "$RUN/gpu_waits.log" nice -n 10 $SPY "$P/g_object_list.py" --image "$FRAME" --out "$RUN/object_list" > "$RUN/object_list.log" 2>&1
   FC=$($SPY -c "import json;print(json.load(open('$RUN/object_list/object_list.json'))['hydra_override'])")
   echo "$FC" | tee -a "$RUN/frame.txt"
   "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
-  flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY "$P/r3_env_masks.py" --frame "$FRAME" --out "$RUN/env_masks" > "$RUN/env_masks.log" 2>&1
+  "$P/gpu_locked.sh" "$RUN/gpu_waits.log" nice -n 10 $SPY "$P/r3_env_masks.py" --frame "$FRAME" --out "$RUN/env_masks" > "$RUN/env_masks.log" 2>&1
   cd - > /dev/null
 else
   FC=$(sed -n 2p "$RUN/frame.txt")
@@ -64,7 +64,7 @@ case $FROM in 3|5|6|7) stages "7 8 10 11 12" "$FC" ;; esac
 if [[ ! -f "$RUN/mv_masks/masks.npz" ]]; then
   nice ~/miniconda3/envs/ie/bin/python "$P/r1_build_mjcf.py" --scene-dir "$SF/Data/$SCENE" --out "$RUN/mv_build" > "$RUN/mv_build.log"
   "$P/gpu_wait.sh" "$RUN/gpu_waits.log"
-  (cd "$P" && flock ~/vla-recon/.gpu_big.lock nice -n 10 $SPY w1_track_masks.py --spec "$RUN/mv_build/scene_spec.json" \
+  (cd "$P" && "$P/gpu_locked.sh" "$RUN/gpu_waits.log" nice -n 10 $SPY w1_track_masks.py --spec "$RUN/mv_build/scene_spec.json" \
     --out "$RUN/mv_masks") > "$RUN/mv_masks.log" 2>&1
 fi
 MV_MASKS="$RUN/mv_masks" bash "$P/g_pipeline.sh" "$SF/Data/$SCENE" "$RUN/env_masks/env_masks.npz" "$RUN/pipeline"
