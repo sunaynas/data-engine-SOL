@@ -84,6 +84,8 @@ def main():
     ap.add_argument("--thick", type=float, default=0.04)
     ap.add_argument("--depth-scale", type=float, default=1.0,
                     help="multiply the stereo depth by this before any fit (A2: robot-referenced correction)")
+    ap.add_argument("--drop-unmasked", action="store_true", help="A5: remove objects not in --objects (listed in "
+                    "stereo_fit.json) instead of stopping; bodies are renumbered o0, o1, ... in --objects order of index")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -133,6 +135,13 @@ def main():
     out["supports"] = supports
     out["support"] = {"type": "table_box", "z": top, "source": "stereo depth (FoundationStereo) table plane, base frame"}
     objmap = json.loads(args.objects)
+    if args.drop_unmasked:  # A5: objects without a mask are removed from the stereo scene and listed (not silently)
+        fit["removed_no_mask"] = [{"body": f"o{i}", "label": o["label"]} for i, o in enumerate(out["objects"])
+                                  if f"o{i}" not in objmap]
+        keep_b = [f"o{i}" for i in range(len(out["objects"])) if f"o{i}" in objmap]
+        out["objects"] = [o for i, o in enumerate(out["objects"]) if f"o{i}" in objmap]
+        objmap = {f"o{j}": objmap[b] for j, b in enumerate(keep_b)}
+        fit["body_renumbering"] = {b: f"o{j}" for j, b in enumerate(keep_b)}
     for i, o in enumerate(out["objects"]):
         body = f"o{i}"
         if body not in objmap:
