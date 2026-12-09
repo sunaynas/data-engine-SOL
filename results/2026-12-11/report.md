@@ -31,7 +31,7 @@ fixed rule 4 of 7 had no body (scene labels ≠ instruction nouns).
   2F-85 sits +45° from robosuite's mount, a convention error, now fixed (`--mount-roll 45`, used in every A5
   replay); with it the demo-calibrated PennPAL scene holds the tape at every force from 20 to 100 N (7 of 7; last
   week 3 of 7). **RAIL's whole arm is 5.5 cm off in the image** (FR3 vs Panda, or calibration; not separated). Arm
-  alignment was not measured on the 8 A5 episodes.
+  alignment was not measured on the other 7 A5 episodes.
 - **Friction (A3, A4):** not the limit. Every μ from 0.5 to 1.5 works in the demo-calibrated PennPAL scene. Qwen's
   friction and mass change no A5 outcome (0 of 24 → 0 of 24), and its answer for the same tape depends on the crop
   (rubber μ 1.2 vs plastic μ 0.5).
@@ -798,7 +798,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
   on EPIC 1096: not run.
 - **A5 CLVR:** no scene (SimFoundry stage 3 "tilted floor" −0.19), so all its conditions count as not run.
 - **A5 PennPAL stereo conditions (c3–c5):** SAM 3 found no "masking tape" on frame 0; not run under the rules.
-- **A1 on the A5 episodes:** arm and gripper alignment was measured only on PennPAL and RAIL.
+- **A1 on the A5 episodes:** arm and gripper alignment was measured only on PennPAL (A5 episode 1) and RAIL, not on the other 7.
 - **B1:** one repeat at seed 0, so repeat noise is one sample. Why stage 8 is not repeatable was not checked.
 - **B5:** one run per variant, no repeats.
 - **A4:** mass was set from the VLM but not checked against any measured mass (no ground truth for DROID objects).
