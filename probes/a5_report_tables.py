@@ -2,9 +2,9 @@
 <!-- /a5 -->) from runs/a5/table.json and runs/a5-eye/table.json (probes/a5_table.py output)."""
 import json, re, sys
 from pathlib import Path
-CONDS = ["c1_mono", "c2_mono_robotref", "c3_stereo", "c4_stereo_robotref", "c5_demo"]
-HEAD = ("| episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |\n"
-        "|---|---|---|---|---|---|\n")
+NAMES = {"c1_mono": "c1 mono s = 1", "c2_mono_robotref": "c2 mono, robot-ref", "c3_stereo": "c3 stereo + snap",
+         "c4_stereo_robotref": "c4 stereo + snap, robot-ref", "c5_demo": "c5 demo-calibrated",
+         "c6_mono_focal": "c6 mono, known focal"}
 
 def cell(x):
     if x["mode"] == "success":
@@ -14,19 +14,20 @@ def cell(x):
     return f"{x['mode']} ({x['grasp_dist_cm']} cm)"
 
 def table(j, eye=None):
-    out = HEAD
+    conds = [k[:-5] for k in j["totals"] if k.endswith("-none")]
+    out = "| episode | " + " | ".join(NAMES[c] for c in conds) + " |\n" + "|---" * (len(conds) + 1) + "|\n"
     for sc, v in j["episodes"].items():
         name = sc.replace("a5_", "").replace("_", " ", 1)
         if eye and sc in eye and eye[sc].get("X"):
             name += f" ({eye[sc]['X']} / {eye[sc]['Y']})"
         cs = []
-        for c in CONDS:
+        for c in conds:
             a, b = cell(v["cells"][f"{c}-none"]), cell(v["cells"][f"{c}-weld"])
             cs.append(a if a == b else f"{a} / {b}")
         out += f"| {name} | " + " | ".join(cs) + " |\n"
     t = j["totals"]
     out += "| **success, plain / assist** | " + " | ".join(
-        f"{t[c + '-none'][0]} of {t[c + '-none'][1]} / {t[c + '-weld'][0]} of {t[c + '-weld'][1]}" for c in CONDS) + " |\n"
+        f"{t[c + '-none'][0]} of {t[c + '-none'][1]} / {t[c + '-weld'][0]} of {t[c + '-weld'][1]}" for c in conds) + " |\n"
     return out
 
 p = Path("results/2026-12-11/report.md"); s = p.read_text()

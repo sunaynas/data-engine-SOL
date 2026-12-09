@@ -225,18 +225,22 @@ in the rule table (added after its rules were fixed).
 | GuptaLab 10:59:41 | 207.9 | 182.8 | 0.879 | 0.487 |
 | IRIS | 197.3 | 183.0 | 0.927 | 0.725 |
 
+**c6 result (3 episodes):** grip-site-to-object distance, mono s = 1 → known focal: PennPAL 21.8 → 23.8 cm, GuptaLab
+9.2 → 2.6 cm (pads touch, cube not lifted), IRIS 28.3 → 20.1 cm; 0 of 3 plain and with assist. As expected from the
+small s_K (0.88–1.03): the scenes' focal lengths were already close, so this correction cannot fix monocular depth.
+
 **Second table: bodies chosen by eye** (deviation decided at 03:10 after episodes 1–2 showed the string rule failing
 on both, before any other A5 replay; applied to all 8; `probes/a5_chain_eye.sh` reuses each episode's GPU outputs,
 SAM 3 masks still prompted with the instruction's nouns; choices and reasons in `data/a5/eye_map.json`):
 
 <!-- a5:eye -->
-| episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
-|---|---|---|---|---|---|
-| PennPAL 2023-04-29_182136 (o4 / o1) | never touched (21.8 cm) | dropped (7.8 cm) | not run (no mask) | not run (no mask) | not run (no mask) |
-| GuptaLab 2023-05-19_105941 (o0 / o1) | never touched (9.2 cm) | never touched (29.5 cm) | never touched (6.9 cm) | dropped (2.1 cm) / missed (2.1 cm) | dropped (4.7 cm) |
-| IRIS 2023-04-27_141413 (o1 / o0) | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) |
-| CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
-| **success, plain / assist** | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 |
+| episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated | c6 mono, known focal |
+|---|---|---|---|---|---|---|
+| PennPAL 2023-04-29_182136 (o4 / o1) | never touched (21.8 cm) | dropped (7.8 cm) | not run (no mask) | not run (no mask) | not run (no mask) | never touched (23.8 cm) |
+| GuptaLab 2023-05-19_105941 (o0 / o1) | never touched (9.2 cm) | never touched (29.5 cm) | never touched (6.9 cm) | dropped (2.1 cm) / missed (2.1 cm) | dropped (4.7 cm) | dropped (2.6 cm) |
+| IRIS 2023-04-27_141413 (o1 / o0) | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) | never touched (20.1 cm) |
+| CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
+| **success, plain / assist** | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 |
 <!-- /a5 -->
 
 **PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;

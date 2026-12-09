@@ -45,7 +45,7 @@ def why_not_run(info, cond):
     """reason a condition has no replay, from the chain's frames.txt"""
     if info == "no chain run":
         return "no scene"
-    if "->none" in info and cond.startswith("c"):
+    if "->none" in info and "by-eye" not in info and cond.startswith("c"):
         return "no body"
     if cond in ("c3_stereo", "c4_stereo_robotref", "c5_demo"):
         if "masks_ok=0" in info:
@@ -60,7 +60,9 @@ def main():
     ap.add_argument("--root", type=Path, default=Path("runs/a5"))
     ap.add_argument("--scenes", nargs="+", required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--extra-conds", nargs="*", default=[], help="extra conditions, e.g. c6_mono_focal (by-eye table)")
     a = ap.parse_args()
+    CONDS[:] = CONDS + a.extra_conds
     res = {}
     for sc in a.scenes:
         d = a.root / sc

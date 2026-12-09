@@ -11,3 +11,4 @@ B=$(python3 -c "import json,sys;m=json.load(open('runs/a5-select/eye_map.json'))
 [[ -f $O/stereo/masks.npz && -f $O/mono/da3/exports/npz/results.npz ]] || { echo "official run incomplete"; exit 4; }
 mkdir -p $R; for d in stereo mono; do [ -e $R/$d ] || cp -r $O/$d $R/$d; done
 A5_R=$R A5_BODIES="$B" bash "$P/a5_chain.sh" "$@"
+bash "$P/a5_c6.sh" "$1" "$SCENE"
