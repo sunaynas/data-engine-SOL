@@ -606,6 +606,15 @@ global `seed`. **Two findings while patching:**
 Design (`probes/b1_stage_seeds.sh`, `19257c2`): same stage-5 output and overrides as §6h–6i; base (all 0), a repeat of
 stages 7–12 at 0, then stage 6, 7 or 8 at seeds 1 and 2 with the others at 0. Queued after A5 on the GPU.
 
+**Measurement rule (fixed Dec 9, 05:20, before any B1 result was read).** Each variant goes through `g_pipeline.sh`
+**without the multi-view fit** (that fit re-places objects and would hide stage 8's spread), with the same
+environment masks, reference masks and body mapping as B2/B3 (`runs/b1/eval_queue.sh`). Per object vs base
+(`probes/b1_compare.py`, matched by stage-5 iteration): Chamfer (mm, world-space visual meshes, shape + pose),
+largest oriented-box extent change (%), stage-8 position (cm) and rotation (°) change. Per scene: reference IoU at
+start / after settle, objects moved > 2 cm, own-mask score (`g_select.py`, SimFoundry's own stage-5 masks).
+Reading: a stage "makes runs differ" if its seed-1/2 variants differ from base by more than rep78 (the repeat at
+seed 0) does.
+
 ## B3. Collider-based overlap check in the several-frame fit: **done**
 **Problem.** Last week's multi-view fit (§8) kept objects apart using the visual meshes, while physics collides with
 convex hulls / open trays. Seed 0 started with a 53 mm overlap, because the upside-down colander's hull is much fatter
