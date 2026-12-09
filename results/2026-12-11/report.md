@@ -199,7 +199,18 @@ episode counts in every condition's denominator; a condition that could not run 
 | episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
 |---|---|---|---|---|---|
 | PennPAL 2023-04-29 18:21:36 | never touched (75.6 cm) / same | never touched (65.0 cm) / same | not run (no mask) | not run (no mask) | not run (no mask) |
-| **success, plain / assist** | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 |
+| GuptaLab 2023-05-19 10:59:41 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
+| **success, plain / assist** | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 |
+
+**Second table: bodies chosen by eye** (deviation decided at 03:10 after episodes 1–2 showed the string rule failing
+on both, before any other A5 replay; applied to all 8; `probes/a5_chain_eye.sh` reuses each episode's GPU outputs,
+SAM 3 masks still prompted with the instruction's nouns; choices and reasons in `data/a5/eye_map.json`):
+
+| episode (by-eye X / Y) | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
+|---|---|---|---|---|---|
+| PennPAL (black roll / plate) | never touched (21.8 cm) / same | dropped (7.8 cm) / same | not run (no mask) | not run (no mask) | not run (no mask) |
+| GuptaLab 10:59:41 (orange cube / green cube) | never touched (9.2 cm) / same | never touched (29.5 cm) / same | never touched (6.9 cm) / same | dropped (2.1 cm) / **missed** | dropped (4.7 cm) / same |
+| **success, plain / assist** | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 | 0 of 2 / 0 of 2 |
 
 **PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;
 stage 5 57 min, peak 23.9 GB whole card. Chain GPU steps: stereo 10 s (3.9 GB), SAM 3 masks 17 s (6.3 GB), DA3 13 s
@@ -217,8 +228,16 @@ stage 5 57 min, peak 23.9 GB whole card. Chain GPU steps: stereo 10 s (3.9 GB), 
   | mono, robot-referenced s = 0.673 | dropped (pads touch, lift 0.1 cm) | same (assist never engages) | 7.8 cm |
 
   Robot-referencing cuts the mono error from 22 to 8 cm, still an order of magnitude outside A3's ±0.5 cm tolerance
-  along the closing axis. For the remaining 7 episodes the rule is kept. The mapped bodies are checked by eye and
-  any wrong pick is listed the same way.
+  along the closing axis.
+
+**GuptaLab 10:59:41 (episode 2)** ("put the orange block on the green block"; two 3 cm cubes): reconstruction 13 min.
+The rule found no body ("orange cube" vs "orange block"). By eye: the best is stereo + robot-ref, 2.1 cm off at the
+grasp; with assist the cube is carried and released next to the green cube (a 3 cm target). Demo-calibrated is
+4.7 cm off (the scale fix corrects distance from the camera, not sideways error). The mono robot-referenced scale
+(0.487) made the mono scene worse here (9.2 → 29.5 cm).
+- **Bug fixed on the way** (`9ea5cda`): the table-plane refit in `r3_env_fit.py` used a full SVD, which on this
+  episode's 63k table points tried to allocate 30 GB and was killed (the official chain's stereo would have failed
+  the same way). Reduced SVD, identical normal (checked, difference 0.0).
 
 ## A3. Rules (fixed 2026-12-08 23:00, before any shifted replay)
 - **Scene:** PennPAL stereo + snap, `--scale grasp` (s = 0.9025), §4b jaw + `--arm-gravcomp`, binary grip, no assist and
