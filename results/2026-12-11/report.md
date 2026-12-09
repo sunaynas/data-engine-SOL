@@ -13,7 +13,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (focal length 1.44× too long, scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
-| A5 | DROID baseline (~8 episodes) | 8 selected and downloaded; reconstructions running (GPU, 1 of 8 started) | | §A5 |
+| A5 | DROID baseline (~8 episodes) | running: 1 of 8 reconstructed and replayed, episode 2 reconstructing | PennPAL: 0 of 5 conditions (mapping rule picked the wrong "tape"; SAM 3 found no "masking tape", so no stereo). On the right body, mono robot-ref is 7.8 cm off | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | partial: EPIC 1096 seeds 0–1 and PennPAL done; seed 2, clip B queued | No gain on EPIC 1096 (IoU −0.04 / +0.09 over two seeds; trays up to 8 cm outside the mesh). PennPAL: ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12 | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
@@ -191,6 +191,34 @@ Every episode considered (accepted or rejected, with the step that rejected it) 
   its centre inside the container. Failure modes (fixed): **never touched** (no pad contact with X), **dropped**
   (pads touched but X never lifted ≥ 2 cm, or fell before release), **missed the container** (carried, released
   outside). The grip-site-to-object distance at k_g is reported for every replay.
+
+### A5 results (running: 1 of 8 episodes reconstructed; table rebuilt as each finishes, `probes/a5_table.py`)
+Cell = plain / assist: S, or the failure mode with the grip-site-to-object distance at the grasp step. Every
+episode counts in every condition's denominator; a condition that could not run is a failure, with its reason.
+
+| episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
+|---|---|---|---|---|---|
+| PennPAL 2023-04-29 18:21:36 | never touched (75.6 cm) / same | never touched (65.0 cm) / same | not run (no mask) | not run (no mask) | not run (no mask) |
+| **success, plain / assist** | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 | 0 of 1 / 0 of 1 |
+
+**PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;
+stage 5 57 min, peak 23.9 GB whole card. Chain GPU steps: stereo 10 s (3.9 GB), SAM 3 masks 17 s (6.3 GB), DA3 13 s
+(11.0 GB).
+- **The fixed body-mapping rule picked the wrong object.** The instruction says "masking tape"; the scene has two
+  bodies labelled "tape": o2, a 4 cm scrap of tape on the far side of the table, and o4, the black roll that is moved.
+  The rule takes the first, o2. **SAM 3 found no "masking tape"** on frame 0 (0 instances; plate 0.95), so the stereo
+  conditions 3–5 are not run under the rules.
+- **Deviation, labelled (chosen after seeing the result above, not part of the table):** c1/c2 re-run with X = o4
+  (`runs/a5/a5_PennPAL_2023-04-29_182136/replay_o4/`):
+
+  | X = o4 (black roll) | plain | assist | grip site to object at the grasp |
+  |---|---|---|---|
+  | mono, s = 1 | never touched | never touched | 21.8 cm |
+  | mono, robot-referenced s = 0.673 | dropped (pads touch, lift 0.1 cm) | same (assist never engages) | 7.8 cm |
+
+  Robot-referencing cuts the mono error from 22 to 8 cm, still an order of magnitude outside A3's ±0.5 cm tolerance
+  along the closing axis. For the remaining 7 episodes the rule is kept. The mapped bodies are checked by eye and
+  any wrong pick is listed the same way.
 
 ## A3. Rules (fixed 2026-12-08 23:00, before any shifted replay)
 - **Scene:** PennPAL stereo + snap, `--scale grasp` (s = 0.9025), §4b jaw + `--arm-gravcomp`, binary grip, no assist and

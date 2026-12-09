@@ -41,6 +41,20 @@ def classify(d):
     return out
 
 
+def why_not_run(info, cond):
+    """reason a condition has no replay, from the chain's frames.txt"""
+    if info == "no chain run":
+        return "no scene"
+    if "->none" in info and cond.startswith("c"):
+        return "no body"
+    if cond in ("c3_stereo", "c4_stereo_robotref", "c5_demo"):
+        if "masks_ok=0" in info:
+            return "no mask"
+        if "stereo_ok=0" in info:
+            return "stereo failed"
+    return "missing"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("runs/a5"))
@@ -55,7 +69,8 @@ def main():
         for c in CONDS:
             for A in ("none", "weld"):
                 rd = d / "replay" / f"{c}-{A}"
-                res[sc]["cells"][f"{c}-{A}"] = classify(rd) if (rd / "replay.json").exists() else {"mode": "not run"}
+                res[sc]["cells"][f"{c}-{A}"] = classify(rd) if (rd / "replay.json").exists() else \
+                    {"mode": "not run", "why": why_not_run(info, c)}
     lines = ["| episode | " + " | ".join(c for c in CONDS) + " |", "|---" * (len(CONDS) + 1) + "|"]
     tot = {f"{c}-{A}": [0, 0] for c in CONDS for A in ("none", "weld")}
     for sc, v in res.items():
@@ -64,11 +79,11 @@ def main():
             pr = []
             for A in ("none", "weld"):
                 x = v["cells"][f"{c}-{A}"]
+                tot[f"{c}-{A}"][1] += 1  # every episode counts; not run = not a success
                 if x["mode"] != "not run":
                     tot[f"{c}-{A}"][0] += x["success"]
-                    tot[f"{c}-{A}"][1] += 1
                 pr.append("S" if x["mode"] == "success" else
-                          ("—" if x["mode"] == "not run" else f"{x['mode']} ({x['grasp_dist_cm']} cm)"))
+                          (f"not run ({x['why']})" if x["mode"] == "not run" else f"{x['mode']} ({x['grasp_dist_cm']} cm)"))
             cells.append(" / ".join(pr))
         lines.append(f"| {sc} | " + " | ".join(cells) + " |")
     lines.append("| **success, plain / assist** | " + " | ".join(
