@@ -12,7 +12,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
 | A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
-| A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
+| A4 | Friction and mass from a VLM | **done** | PennPAL tape: rubber μ 1.2 or plastic μ 0.5 depending on the crop. VLM values change no outcome: PennPAL demo-calibrated 3 of 3 → 2 of 3; A5 0 of 24 → 0 of 24 | §A4 |
 | A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 21.8 cm, robot-ref mono 10.5, stereo 6.9, demo-calibrated 4.7 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
@@ -510,6 +510,17 @@ tape (0.05 vs 0.078 kg; peak speed 1.03 vs 0.35 m/s) ends up standing on its edg
 still in its hole, centre 5 cm up, so it fails the centre-inside test (video `videos/a4_PennPAL_vlm_PJ30_tape_on_rim.mp4`).
 **Reading:** the VLM's friction (1.2) and mass do not rescue the no-demo scene: with the tape 3 cm off along the
 closing axis the pads still do not get around it (A3). Friction and mass are not what breaks this replay.
+
+### A4 results: A5 episodes (Qwen 10–15 s per scene, whole-card peak ≈ 17.6 GB, no other user)
+Every answer is plastic (one paper cup), μ 0.4–0.5, 0.02–0.15 kg (`data/a4/a5_*.json`). **The same PennPAL tape
+got a different answer from the A5 reconstruction's crop: plastic, μ 0.5, 0.05 kg (vs rubber, μ 1.2 from the
+`droid_PennPAL2` crop).** So the answer depends on the crop.
+
+Replays with the moved object's VLM values, by-eye bodies, 40 N, roll 45, in the demo-calibrated scene (c5) and the
+best no-demo scene (stereo + snap, lowest median distance in §A5), on the 6 episodes where they ran:
+**0 of 24 with VLM values, 0 of 24 with defaults**. Lift heights are within 0.4 cm of the defaults except where the
+lighter object moves differently in the settle before the replay. That moves its grasp distance (AUTOLab 12:46:55
+stereo 7.5 → 19.7 cm, GuptaLab 11:02:38 demo 5.0 → 12.1 cm). Friction and mass do not change any A5 outcome.
 
 ## B2. VLM-chosen colliders: rules (fixed 2026-12-08 23:08, before any answer)
 - Qwen3-VL-8B, greedy, one call per object with: the photo crop (stage-5 mask box + 20%), a render of the visual mesh
