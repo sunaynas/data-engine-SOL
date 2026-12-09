@@ -9,16 +9,16 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 
 | # | Item | Status | Headline | Where |
 |---|---|---|---|---|
-| A1 | Gripper vs video, every step | not started | | §A1 |
-| A2 | Depth error vs robot ground truth | not started | | §A2 |
-| A3 | Placement tolerance, friction | not started | | §A3 |
-| A4 | Friction and mass from a VLM | not started | | §A4 |
-| A5 | DROID baseline (~8 episodes) | selection rule fixed | | §A5 |
-| B1 | Seed spread by stage | not started | | §B1 |
-| B2 | VLM-chosen colliders | not started | | §B2 |
-| B3 | Collider overlap in multi-view fit | not started | | §B3 |
-| B4 | SimFoundry background stage | not started | | §B4 |
-| B5 | Motion blur | not started | | §B5 |
+| A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
+| A2 | Depth error vs robot ground truth | partial (stereo done; mono queued on GPU) | Stereo 4.4–4.6% too far on the robot; robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
+| A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
+| A4 | Friction and mass from a VLM | prompt fixed; Qwen run queued (GPU) | | §A4 |
+| A5 | DROID baseline (~8 episodes) | 8 selected and downloaded; reconstructions running (GPU, 1 of 8 started) | | §A5 |
+| B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
+| B2 | VLM-chosen colliders | code + rules done; Qwen calls queued | | §B2 |
+| B3 | Collider overlap in multi-view fit | running (seeds 0, 1 done; 2 running) | | §B3 |
+| B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
+| B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
 | C | Grasp from hand pose | not started | | §C |
 
 ## A1. Is the robot where the video says? (partial: real-gripper masks wait for the GPU)
@@ -147,6 +147,30 @@ both from the public buckets. Applied in this order, by `probes/a5_select_episod
 Every episode considered (accepted or rejected, with the step that rejected it) is listed in
 `data/a5/selection.json`.
 
+### A5 replay rules (fixed 2026-12-08 23:17, before any A5 replay; `probes/a5_chain.sh` @ `85233b1`)
+- **Reconstruction** (`probes/a5_recon.sh`): frame 0 of the first 1 s of the KarlP-calibrated camera; Dec 4 general
+  settings (FLUX + Qwen, `SPEND_CAP=0`, invented-object threshold 0.15 with `include_invalid=false`, seed 0);
+  SimFoundry local `be61fc8` (per-stage seeds, defaults = 0; B1). Object list = the fixed Qwen prompt
+  (`g_object_list.py`) plus the instruction's two nouns, added only if not already in the list (exact match).
+  PennPAL got both "tape" (Qwen) and "masking tape" (instruction). GuptaLab 11:02:38's container noun "green one"
+  was entered as "green block" (the instruction's "one" refers to the block); this is the only edited noun.
+- **Body mapping:** the moved object X / container Y → the body whose label equals the noun; else the first body
+  whose label contains the noun's last word; none → the episode's conditions are "not run (no body)", counted.
+- **Robot frames:** k_g = first step with commanded gripper > 0.5, and k_g + 13 (as A2).
+- **Stereo:** FoundationStereo on frames 0, k_g, k_g + 13 (`d2a`); SAM 3 masks of X, Y ("best score") and "table"
+  (union) on frame 0 (`a5_stereo_masks.py`); per-object snap (`d2c`). Objects without a mask are removed from the
+  stereo scene and listed (`stereo_fit.json`).
+- **Robot-referenced scale:** stereo s = 1 / mean over the two robot frames of median(stereo / rendered robot depth);
+  monocular: DA3 on frames 0, k_g, k_g + 13 in one call, s = median(rendered / DA3) on the robot's pixels, mapped onto
+  the scene's own DA3 depth by the frame-0 ratio (`a2_mono_depth.py`).
+- **Conditions:** 1 mono, s = 1 · 2 mono × robot-referenced s · 3 stereo + snap · 4 stereo + snap with depth ×
+  robot-referenced s · 5 stereo + snap, `--scale grasp` (demo-calibrated; upper bound).
+- **Replay:** §4b jaw, 40 N per pad, `--arm-gravcomp`, binary grip, **`--mount-roll 45`** (A1 fix), colliders = the
+  scene's SimFoundry CoACD hulls (as every DROID replay so far), plain and `--assist weld`. Success = released with
+  its centre inside the container. Failure modes (fixed): **never touched** (no pad contact with X), **dropped**
+  (pads touched but X never lifted ≥ 2 cm, or fell before release), **missed the container** (carried, released
+  outside). The grip-site-to-object distance at k_g is reported for every replay.
+
 ## A3. Rules (fixed 2026-12-08 23:00, before any shifted replay)
 - **Scene:** PennPAL stereo + snap, `--scale grasp` (s = 0.9025), §4b jaw + `--arm-gravcomp`, binary grip, no assist and
   with assist. Regression: jaw 40 N and 50 N reproduce last week exactly (success / fail, lift 10.02 / 11.09 cm,
@@ -264,3 +288,72 @@ checked by pixel difference 0.0) scores **61.3**, rank **2,002 of 2,300** (clip 
 ±0.5 s is **frame 434** (score 522, **8.5×**). It is at the window's edge, and the camera has turned: it shares the
 plates, bin, washing-up bottle and part of the hob with the chosen frame, and adds the sink. `g_clip.sh` on it needs
 the GPU (queued). Figures: `runs/b5-sharpness/sharpness.png`, `chosen_vs_candidate.jpg`.
+
+**Deblurring models** (checked against the approvals before downloading anything):
+- **Restormer** (motion deblurring, GoPro-trained): code `swz30/Restormer` @ `68dc6ac` (MIT), weights = GitHub release
+  v1.0 `motion_deblurring.pth`, 104 MB, ungated (sha256 `194e38fb…79da31`). Approved; downloaded to
+  `~/vla-recon/weights/restormer/`. Run at full resolution in 720 px tiles with 32 px overlap (the repo's demo recipe),
+  `probes/b5_deblur.py`.
+- **RealVDeblur** (OpenImagingLab, 2026): its own checkpoint is 0.18 GB (Apache-2.0, ungated), but it needs the
+  Wan2.1-T2V-1.3B base model: 5.68 GB DiT + an 11.36 GB text encoder. **Blocked** (over 2 GB).
+- Test design (fixed before running): clip B's 15-frame set copied, frame index 3 (`frame_0460.png`) replaced by
+  (a) frame 434 (the sharpest within ±0.5 s), (b) Restormer(frame 459), (c) the original frame (control, same code),
+  then stage 2 and `g_clip.sh` with the frame pinned (`IMG_IDX=3`) (`probes/b5_variant.sh`, `69a09a9`).
+
+## B4. SimFoundry's background reconstruction: **blocked**
+
+The code **is in our checkout**: `scripts/pipeline/A_reconstruction/stages/auto_bg_reconstruction/` (7 steps: quad
+masks → VOID inpainting ×2 → DA3 on the cleaned frames → seed PLY → depth-supervised splat (`splatfacto-big`,
+80k iterations, ~2 h on a 24 GB card per its README) → align to the OmniGibson world → OmniGibson scene assets).
+It cannot run under this week's approvals:
+- **VOID inpainting** uses `CogVideoX-Fun-V1.5-5b-InP` (`scripts/cfg/auto_bg.yaml`), a 5-billion-parameter video model,
+  plus a VOID transformer checkpoint; `deps/void-model` is not present. Over 2 GB: not approved.
+- **Required input** `Data/<scene>/s14_og/reconstructed_og_scene.json` comes from stage 14 (OmniGibson, Isaac Sim, which
+  needs its EULA): not approved. The splat is aligned to that world (step 6).
+- Splat training needs a new `nerfstudio_simfoundry` env (torch 2.1.2 cu121, gsplat 1.4.0 compiled, nerfstudio 1.1.5
+  with a patch). Not built.
+- Export: step 5 writes a Gaussian-splat `.ply`; steps 6–7 load it into OmniGibson. **No mesh export**, so MuJoCo would
+  need our own composite even if it ran.
+- Not run: the PSNR / SSIM comparison with our depth mesh. Open question for Mellon: approve the CogVideoX + VOID weights
+  and an Isaac Sim EULA, or train a splat on the raw frames (no inpainting) as a reduced test?
+
+## A4. Friction and mass from a VLM: rules (fixed 2026-12-08 23:05, before any answer)
+- Model: Qwen3-VL-8B through SimFoundry's local wrapper (`_qwen3vl_generate`, greedy decoding), $0.
+- Input per object: a crop of stage 5's frame around the object's stage-5 mask (`s5_scene/removal_mask/iter_k.png`
+  box, grown 20% per side) and its label. One call per object. Prompt (`probes/a4_qwen_physics.py`, verbatim):
+  > This image is a crop around one object, labelled "{name}". Estimate its physical properties for a physics
+  > simulator: what it is mostly made of, the sliding friction coefficient between its surface and the rubber finger
+  > pads of a robot gripper, and its mass in kilograms. Give one number for each, not a range. Answer only as JSON:
+  > {"material": string, "sliding_friction": number, "mass_kg": number, "reason": string}
+- Unparsable answers are recorded with `parsed: false` and keep the defaults.
+- Applied to the moved object: `--object-friction` (priority 1, as A3) and `--object-mass` (inertia scaled with it).
+  Replays: demo-calibrated PennPAL (stereo + snap, `--scale grasp`) and the best no-demo scene (robot-referenced
+  stereo, s = 1), 20 / 30 / 40 N, plain and assist, `--mount-roll 45`; defaults = SimFoundry's mass and friction 1.0.
+
+## B2. VLM-chosen colliders: rules (fixed 2026-12-08 23:08, before any answer)
+- Qwen3-VL-8B, greedy, one call per object with: the photo crop (stage-5 mask box + 20%), a render of the visual mesh
+  (left: 30° above; right: straight down; `b2_collider_choice.py`) and the label. Menu and prompt: see the script;
+  the answer is one of solid / open_container_up / open_container_down / ring / thin_plate / several_parts.
+- Colliders (`f5_proxies.py --choices`, fitted to the visual mesh): solid → convex hull; open container → open tray
+  with the open side forced up or down (down = mirrored: solid slab at the top); ring → 12 convex hulls in angular
+  sectors about the smallest box axis; thin plate → the oriented box; several parts → SimFoundry's CoACD hulls (stage
+  11: threshold 0.05, ≤ 32). Invalid answers keep the default.
+- **Baseline = the current pipeline default** (one convex hull per object, open tray for geometric containers), rerun
+  through the same driver (`b2_rerun_colliders.sh` with an empty choice file) so only step 4 differs. Check: EPIC 1096
+  seed 0 baseline reproduces B3 seed 0 exactly (IoU 0.448 / 0.442, overlap 1.8 mm, 0 moved).
+- Measures: collider extent past the visual surface (mean / max mm), deepest overlap at start, objects moving > 2 cm,
+  reference IoU after the settle; PennPAL replay success.
+
+## B1. Seed spread by stage: setup
+Patch to SimFoundry (local `be61fc8`): `s6_upsample.seed`, `s7_mesh.seed`, `s8_pose.seed`, each defaulting to the
+global `seed`. **Two findings while patching:**
+- **Stage 7 was never seeded.** Last week's §6i said Hunyuan "already used the global seed"; it did not. Every stage-7
+  log shows `Forwarding generation kwargs to the backend: {'seed': 1}` followed by `WARNING: Hunyuan accepts neither
+  shape nor texture argument(s) ['seed'] - dropped`. The shape latents came from torch's global RNG, which nothing
+  seeded. Hunyuan's `generate_shape` now takes `seed` and builds a seeded generator.
+- **Stage 8's seed reached only the first object.** With FoundationPose on (the default), stage 8 calls
+  `set_seed(0)` inside the per-object loop, which re-seeds numpy to 0. Last week's `np.random.seed(cfg.seed)` therefore
+  only affected the first object's restarts. Now `set_seed(s8_pose.seed)`.
+Design (`probes/b1_stage_seeds.sh`, `19257c2`): same stage-5 output and overrides as §6h–6i; base (all 0), a repeat of
+stages 7–12 at 0, then stage 6, 7 or 8 at seeds 1 and 2 with the others at 0. Queued after A5 on the GPU.
+
