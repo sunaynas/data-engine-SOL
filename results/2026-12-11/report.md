@@ -16,7 +16,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A5 | DROID baseline (~8 episodes) | 8 selected and downloaded; reconstructions running (GPU, 1 of 8 started) | | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | code + rules done; Qwen calls queued | | §B2 |
-| B3 | Collider overlap in multi-view fit | running (seeds 0, 1 done; 2 running) | | §B3 |
+| B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
 | B5 | Motion blur | partial: sharpness done; Restormer + 2 variants queued; RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; frame 434 is 8.5× sharper | §B5 |
 | C | Grasp from hand pose | not started | | §C |
@@ -356,4 +356,34 @@ global `seed`. **Two findings while patching:**
   only affected the first object's restarts. Now `set_seed(s8_pose.seed)`.
 Design (`probes/b1_stage_seeds.sh`, `19257c2`): same stage-5 output and overrides as §6h–6i; base (all 0), a repeat of
 stages 7–12 at 0, then stage 6, 7 or 8 at seeds 1 and 2 with the others at 0. Queued after A5 on the GPU.
+
+## B3. Collider-based overlap check in the several-frame fit: **done**
+**Problem.** Last week's multi-view fit (§8) kept objects apart using the visual meshes, while physics collides with
+convex hulls / open trays. Seed 0 started with a 53 mm overlap, because the upside-down colander's hull is much fatter
+than the colander. The collider version was written last week but its 3-seed run was stopped.
+**What ran.** `g_pipeline.sh` with `MV_MASKS=runs/w1-masks-c1096s0` on the same three SimFoundry scenes
+(`c1096_seed0/1/2`); `w2_multiview_fit.py` now scores overlap as the share of collider-surface points inside another
+object's collider (the colliders f5_proxies builds). Code `b9dcad5`; CPU only (8 min to 3 h per seed: the fit used
+~24 cores under `nice`, another job's numpy threads, not capped; later jobs use `OMP_NUM_THREADS`).
+Runs `runs/b3-mvcol-seed{0,1,2}`; data `data/b3/`.
+
+| EPIC 1096, seeds 0 / 1 / 2 | last week: overlap on visual meshes (§8) | **this week: overlap on colliders** |
+|---|---|---|
+| deepest object overlap at start (MuJoCo) | 53.3 / 2.5 / 6.6 mm | **1.8 / 0.0 / 0.0 mm** |
+| moved > 2 cm during the settle | 3 / 3 / 2 of 5 | **0 / 2 / 1 of 5** |
+| reference IoU, input frame, start | 0.560 / 0.602 / 0.589 | 0.448 / 0.407 / 0.430 |
+| reference IoU, input frame, after settle | **0.545 / 0.316 / 0.331** | 0.442 / 0.248 / 0.381 |
+| held-out IoU (frames 1, 5), before settle | 0.528 / 0.512 / 0.564 | 0.533 / 0.533 / 0.563 |
+
+Per object after the settle (colander / wok / rack / rice cooker): seed 0 0.636 / 0.502 / 0.226 / 0.846;
+seed 1 0.037 / 0.061 / 0.207 / 0.936; seed 2 0.235 / 0.645 / 0.351 / 0.675.
+
+**Check.** B3 ran while A1 rendered on the CPU (last week parallel EGL renders once gave a wrong IoU). Seeds 0 and 1
+were re-run serially through B2's baseline driver (steps 4–6, same colliders): identical to 3 decimals.
+
+**Reading.** Checking overlap on the colliders does what it was meant to: starting overlaps are gone and fewer objects
+move (3 of 15 vs 8 of 15). But the scenes match the input frame less well, at the start (mean 0.428 vs 0.584) and after
+the settle (mean 0.357 vs 0.397). To keep the fat hulls apart the fit has to move objects away from where the images put
+them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the physically cleaner start is about
+0.04 reference IoU after the settle; better-fitting colliders (B2) are the way to get both.
 
