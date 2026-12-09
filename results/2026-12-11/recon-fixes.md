@@ -288,3 +288,26 @@ the cup back along the ray. Test: per object, the share of its stereo points tha
 camera-facing surface along their own camera ray (ray-cast through the mesh), and the ray offset predicted if those
 points are dropped (translation-only ICP on the rest). Prediction if H holds: cups have a large share and a predicted
 shift toward the camera close to their measured along-ray error; cubes (solid, control) have neither.
+
+## The container offset: result (`probes/f_container_offset.py`, `runs/fix/container_offset.json`)
+Sim centre minus the real grip site, horizontal (5 intact c11 scenes, by eye). Containers are measured against the site
+at release, moved objects against the site at grasp.
+
+| scene | moved object: along ray / sideways (cm) | container: along ray / sideways (cm) | container: share of points behind the front surface |
+|---|---|---|---|
+| GuptaLab 10:59 (cubes) | 1.6 / −1.1 | 1.2 / −0.7 | 0.02 |
+| GuptaLab 11:02 (cubes) | 0.4 / −1.6 | 0.1 / −1.6 | 0.02 |
+| IRIS (pen → cup) | −1.1 / −3.0 | 0.6 / −2.0 | 0.04 |
+| AUTOLab 12:38 (cup → cup) | 5.2 / −3.5 | −0.7 / −3.4 | **0.80** |
+| AUTOLab 12:46 (cup → cup) | 5.8 / −0.9 | 4.1 / −4.8 | 0.15 |
+
+- **H is refuted.** The cup with 80 % of its points seen through the opening (AUTOLab 12:38 container) is placed
+  *correctly* along the ray (−0.7 cm), and dropping those points would move it 1.5 cm *away* from the camera, not toward it.
+  The other cups have 1–15 % such points, and dropping them moves them ≤ 0.3 cm.
+- **"Containers ~6 cm off along the ray" was wrong.** Containers are off 0.1–1.2 cm along the ray, except AUTOLab 12:46
+  (4.1 cm). The 5–6 cm belonged to the two *grasped* cups. Part of that is the metric: the real gripper closes on the
+  near wall, which is 2.6–2.8 cm from the centre of these 5.2–5.6 cm cups. That leaves 2.5–3.1 cm unexplained.
+- **New, not yet tested:** the sideways error has the same sign in all 10 objects (median −1.8 cm, range −0.7 to −4.8).
+  A random placement error would not do that. Candidates: a small yaw in the camera-to-base calibration, or a sideways
+  offset in the grip-site yardstick. Neither has been tested; it needs its own rule. The carried objects land 7 cm
+  outside the containers because errors add up: the container is off about 3.5 cm sideways, plus the grasp offset on the cup.
