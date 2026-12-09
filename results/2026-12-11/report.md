@@ -473,7 +473,7 @@ frame without any deblurring. Crops: `figures/b5_restormer_crops.png` (same box 
 different camera position, so that crop shows other objects). The blur here is a large camera motion that this model
 does not undo. Whether the small gain changes what the pipeline finds is the B5 variant run (queued behind B1).
 
-**B5 measurement rule (fixed Dec 9, 06:50, before any variant finished).** For each variant (f434, restormer459,
+**B5 measurement rule (fixed Dec 9, 06:23, before any variant finished).** For each variant (f434, restormer459,
 orig): (1) objects in the Qwen object list; (2) stage-5 candidates, and how many pass the 0.15 valid-pixel share,
 with each one's share; (3) objects in the final settled scene; (4) objects moved > 2 cm in the settle;
 (5) **held-out multi-view IoU** (the §8 fit's score on every third frame, which none of the variants changed), mean
