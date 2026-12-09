@@ -6,6 +6,8 @@ Per replay: success (released with its centre inside the container); otherwise t
                   had fallen back below 2 cm before the release step (first step after the grasp with commanded
                   gripper < 0.5)
   missed          carried (>= 2 cm up at the release step) and released outside the container
+  scene broke     (reporting label added 2026-12-09 after episode 8; success counts unchanged) the object or container
+                  moved > 5 cm in the settle before the replay, e.g. launched by interpenetration
 plus the grip-site-to-object distance at the grasp step. A condition that has no replay (no body / stereo failed) is
 listed as "not run" with the reason from frames.txt, never dropped.
 Writes <out>.json and <out>.md.
@@ -30,8 +32,12 @@ def classify(d):
     out = {"success": bool(r["success"]), "grasp_dist_cm": round(100 * r["grasp_site_to_object_com_m"], 1),
            "max_lift_cm": round(100 * r["object_max_lift_m"], 1), "touch_substeps": r.get("n_substeps_any_pad_touching"),
            "assist_engaged": r["grasp_assist"]["engaged_step"], "release_step": int(rel), "scale": r["world_scale"]["s"]}
+    sd = r.get("settle_displacement_m", {})
+    out["settle_moved_cm"] = {k: round(100 * v, 1) for k, v in sd.items()}
     if r["success"]:
         out["mode"] = "success"
+    elif max(sd.values(), default=0) > 0.05:
+        out["mode"] = "scene broke"   # an object moved > 5 cm in the settle before the replay (added Dec 9, reporting only)
     elif not r.get("n_substeps_any_pad_touching"):
         out["mode"] = "never touched"
     elif not up.any() or not up[rel]:

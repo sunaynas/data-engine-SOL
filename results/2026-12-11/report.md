@@ -13,7 +13,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
-| A5 | DROID baseline (~8 episodes) | running: 7 of 8 done (1 had no scene), episode 8 reconstructing | **0 successes in every condition so far**, by the rule and by eye. Closest grasp: AUTOLab 12:46:55 demo-calibrated, 1.1 cm (released 10 cm off the target). Failures are geometry, not grip; the stereo snap mis-scaled objects in 4 of 5 episodes | §A5 |
+| A5 | DROID baseline (8 episodes) | **done** | **0 of 8 in every condition** (rule and by eye). Median distance at the grasp: mono 21.8 cm, robot-ref mono 10.5, stereo 6.9, demo-calibrated 4.7 (tolerance ~0.5). Body-mapping rule failed 4 of 7; stereo snap mis-scaled objects in 5 of 6 | §A5 |
 | B1 | Seed spread by stage | SimFoundry patched (per-stage seeds); queued after A5 | Found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
@@ -195,22 +195,38 @@ Every episode considered (accepted or rejected, with the step that rejected it) 
   (pads touched but X never lifted ≥ 2 cm, or fell before release), **missed the container** (carried, released
   outside). The grip-site-to-object distance at k_g is reported for every replay.
 
-### A5 results (running: 1 of 8 episodes reconstructed; table rebuilt as each finishes, `probes/a5_table.py`)
+### A5 results (done: 8 of 8 episodes; tables built by `probes/a5_table.py`)
 Cell = plain / assist (one entry when both are the same): S, or the failure mode with the grip-site-to-object
 distance at the grasp step. Tables are regenerated from `runs/a5*/table.json` by `probes/a5_report_tables.py`. Every
 episode counts in every condition's denominator; a condition that could not run is a failure, with its reason.
+
+**Summary.** 0 of 8 in every condition, plain and with assist, under the fixed rule and with bodies chosen by eye.
+- **Per episode:** 1 of 8 had no scene. The fixed body-mapping rule failed on 4 of 7: the reconstruction's labels
+  ("cube", "pen", "cup") are not the instruction's nouns ("block", "marker", "mug"). The stereo snap mis-scaled
+  objects in 5 of 6 stereo episodes (×0.67 to ×2.6, worst on thin objects with < 300 points), and those scenes
+  often broke in the settle.
+- **Median grip-site-to-object distance at the grasp** (by-eye replays with an intact scene):
+
+  | | mono | mono, known focal | mono, robot-ref | stereo + snap | stereo + snap, robot-ref | demo-calibrated |
+  |---|---|---|---|---|---|---|
+  | median distance | 21.8 cm (n = 6) | 20.1 cm (6) | 10.5 cm (5) | 6.9 cm (4) | 7.0 cm (4) | 4.7 cm (4) |
+
+  A3's tolerance along the closing axis is about +0.5 cm.
+- **"Scene broke"** (an object moved > 5 cm in the settle before the replay) is a reporting label added at 04:50
+  after episode 8 showed distances of 200+ m; success counts are unchanged.
 
 <!-- a5:rule -->
 | episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated |
 |---|---|---|---|---|---|
 | PennPAL 2023-04-29_182136 | never touched (75.6 cm) | never touched (65.0 cm) | not run (no mask) | not run (no mask) | not run (no mask) |
 | GuptaLab 2023-05-19_105941 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
-| IRIS 2023-04-27_141413 | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) |
+| IRIS 2023-04-27_141413 | never touched (28.3 cm) | dropped (4.1 cm) | scene broke (moved 8.7 cm in settle) | scene broke (moved 8.1 cm in settle) | scene broke (moved 9.2 cm in settle) |
 | CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
 | AUTOLab 2023-07-21_123845 | never touched (50.9 cm) | never touched (11.8 cm) | dropped (6.7 cm) / missed (6.7 cm) | dropped (6.4 cm) / missed (6.4 cm) | missed (3.1 cm) |
-| AUTOLab 2023-07-21_124655 | never touched (60.7 cm) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) |
+| AUTOLab 2023-07-21_124655 | scene broke (moved 5.2 cm in settle) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) |
 | GuptaLab 2023-05-19_110238 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
-| **success, plain / assist** | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 |
+| ILIAD 2023-05-07_162004 | not run (no body) | not run (no body) | not run (no body) | not run (no body) | not run (no body) |
+| **success, plain / assist** | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 |
 <!-- /a5 -->
 
 **Condition c6 (added Dec 9, 03:55, at the user's request, rule fixed before any c6 replay): mono scene, DA3 focal
@@ -240,13 +256,14 @@ SAM 3 masks still prompted with the instruction's nouns; choices and reasons in 
 | episode | c1 mono s = 1 | c2 mono, robot-ref | c3 stereo + snap | c4 stereo + snap, robot-ref | c5 demo-calibrated | c6 mono, known focal |
 |---|---|---|---|---|---|---|
 | PennPAL 2023-04-29_182136 (o4 / o1) | never touched (21.8 cm) | dropped (7.8 cm) | not run (no mask) | not run (no mask) | not run (no mask) | never touched (23.8 cm) |
-| GuptaLab 2023-05-19_105941 (o0 / o1) | never touched (9.2 cm) | never touched (29.5 cm) | never touched (6.9 cm) | dropped (2.1 cm) / missed (2.1 cm) | dropped (4.7 cm) | dropped (2.6 cm) |
-| IRIS 2023-04-27_141413 (o1 / o0) | never touched (28.3 cm) | dropped (4.1 cm) | never touched (12.0 cm) | dropped (12.8 cm) / missed (12.8 cm) | never touched (11.8 cm) | never touched (20.1 cm) |
+| GuptaLab 2023-05-19_105941 (o0 / o1) | never touched (9.2 cm) | scene broke (moved 33.2 cm in settle) | never touched (6.9 cm) | dropped (2.1 cm) / missed (2.1 cm) | dropped (4.7 cm) | dropped (2.6 cm) |
+| IRIS 2023-04-27_141413 (o1 / o0) | never touched (28.3 cm) | dropped (4.1 cm) | scene broke (moved 8.7 cm in settle) | scene broke (moved 8.1 cm in settle) | scene broke (moved 9.2 cm in settle) | never touched (20.1 cm) |
 | CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
 | AUTOLab 2023-07-21_123845 (o0 / o1) | never touched (50.9 cm) | never touched (11.8 cm) | dropped (6.7 cm) / missed (6.7 cm) | dropped (6.4 cm) / missed (6.4 cm) | missed (3.1 cm) | never touched (53.6 cm) |
-| AUTOLab 2023-07-21_124655 (o0 / o1) | never touched (60.7 cm) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) | never touched (64.8 cm) |
-| GuptaLab 2023-05-19_110238 (o1 / o0) | dropped (5.6 cm) | never touched (218.5 cm) | never touched (4.5 cm) | never touched (10.0 cm) | never touched (5.0 cm) | dropped (4.9 cm) |
-| **success, plain / assist** | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 | 0 of 7 / 0 of 7 |
+| AUTOLab 2023-07-21_124655 (o0 / o1) | scene broke (moved 5.2 cm in settle) | never touched (10.5 cm) | dropped (7.5 cm) | dropped (7.0 cm) | dropped (1.1 cm) / missed (1.1 cm) | scene broke (moved 5.3 cm in settle) |
+| GuptaLab 2023-05-19_110238 (o1 / o0) | dropped (5.6 cm) | scene broke (moved 28.5 cm in settle) | never touched (4.5 cm) | never touched (10.0 cm) | never touched (5.0 cm) | dropped (4.9 cm) |
+| ILIAD 2023-05-07_162004 (o1 / o0) | never touched (15.3 cm) | never touched (20.1 cm) | scene broke (moved 29.1 cm in settle) | scene broke (moved 8.8 cm in settle) | scene broke (moved 14.6 cm in settle) | never touched (11.0 cm) |
+| **success, plain / assist** | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 | 0 of 8 / 0 of 8 |
 <!-- /a5 -->
 
 **PennPAL (episode 1)**: reconstruction 3 h 52 min wall, of which ~2 h was waiting for another user's GPU job;

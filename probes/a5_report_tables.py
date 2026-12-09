@@ -11,6 +11,8 @@ def cell(x):
         return "**S**"
     if x["mode"] == "not run":
         return f"not run ({x['why']})"
+    if x["mode"] == "scene broke":
+        return f"scene broke (moved {max(x['settle_moved_cm'].values())} cm in settle)"
     return f"{x['mode']} ({x['grasp_dist_cm']} cm)"
 
 def table(j, eye=None):
