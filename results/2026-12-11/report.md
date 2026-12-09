@@ -10,7 +10,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | # | Item | Status | Headline | Where |
 |---|---|---|---|---|
 | A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
-| A2 | Depth error vs robot ground truth | partial (stereo done; mono queued on GPU) | Stereo 4.4–4.6% too far on the robot; robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
+| A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (focal length 1.44× too long, scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
 | A5 | DROID baseline (~8 episodes) | 8 selected and downloaded; reconstructions running (GPU, 1 of 8 started) | | §A5 |
