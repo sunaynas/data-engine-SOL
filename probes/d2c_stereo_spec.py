@@ -58,8 +58,9 @@ def rot_between(a, b):
     return np.eye(3) + vx + vx @ vx / (1 + c)
 
 
-def icp_scale_translation(P, M, iters=30, trim=0.8):
-    """find s, t minimising |P - (s*M + t)| over nearest neighbours (M already in camera frame); returns s, t, rms."""
+def icp_scale_translation(P, M, iters=30, trim=0.8, fix_scale=False):
+    """find s, t minimising |P - (s*M + t)| over nearest neighbours (M already in camera frame); returns s, t, rms.
+    fix_scale (F1, --snap-scale depth): s stays 1, only t is fitted."""
     s, t = 1.0, np.zeros(3)
     for _ in range(iters):
         Mt = s * M + t
@@ -68,7 +69,8 @@ def icp_scale_translation(P, M, iters=30, trim=0.8):
         keep = dist <= np.quantile(dist, trim)
         p, m = P[keep], M[idx[keep]]
         pc, mc = p.mean(0), m.mean(0)
-        s = float(np.sum((p - pc) * (m - mc)) / np.sum((m - mc) ** 2))
+        if not fix_scale:
+            s = float(np.sum((p - pc) * (m - mc)) / np.sum((m - mc) ** 2))
         t = pc - s * mc
     dist, _ = cKDTree(s * M + t).query(P)
     return s, t, float(np.sqrt(np.mean(np.minimum(dist, np.quantile(dist, trim)) ** 2)))
@@ -86,6 +88,8 @@ def main():
                     help="multiply the stereo depth by this before any fit (A2: robot-referenced correction)")
     ap.add_argument("--drop-unmasked", action="store_true", help="A5: remove objects not in --objects (listed in "
                     "stereo_fit.json) instead of stopping; bodies are renumbered o0, o1, ... in --objects order of index")
+    ap.add_argument("--snap-scale", choices=["free", "depth"], default="free",
+                    help="free: ICP also fits scale (A5); depth: scale = stereo/mono depth ratio only, ICP fits translation (F1)")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -107,7 +111,8 @@ def main():
         return m[np.ix_(ys, xs)]
 
     w2c_sf = np.linalg.inv(np.asarray(spec["cam2world"]))
-    fit = {"stereo": str(args.stereo), "baseline_m": st["baseline_m"], "depth_scale": args.depth_scale, "objects": {}}
+    fit = {"stereo": str(args.stereo), "baseline_m": st["baseline_m"], "depth_scale": args.depth_scale,
+           "snap_scale": args.snap_scale, "objects": {}}
 
     # 3) table in the base frame
     Pt_c = backproject(depth, binary_erosion(mask_at_depth_res("table"), iterations=2), K)
@@ -157,7 +162,7 @@ def main():
         facing = np.einsum("ij,ij->i", Nc, Mc) < 0  # normal points toward the camera
         M = Mc[facing]
         s0 = float(np.median(P[:, 2]) / np.median(M[:, 2]))
-        s, t, rms_o = icp_scale_translation(P, s0 * M)
+        s, t, rms_o = icp_scale_translation(P, s0 * M, fix_scale=args.snap_scale == "depth")
         s_total = s * s0
         # object centre in the camera frame after the fit: same similarity applied to SimFoundry's origin
         c_cam = s * (s0 * (w2c_sf[:3, :3] @ tw + w2c_sf[:3, 3])) + t
