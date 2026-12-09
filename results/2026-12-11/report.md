@@ -10,7 +10,7 @@ Status: **in progress** (started 2026-12-08 22:07). Updated as items finish; any
 | # | Item | Status | Headline | Where |
 |---|---|---|---|---|
 | A1 | Gripper vs video, every step | **done** | Real 2F-85 sits +45° from robosuite's mount (convention); fixed, demo-calibrated PennPAL now 7 of 7 forces (was 3 of 7). RAIL's whole arm is 5.5 cm off in the image | §A1 |
-| A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (focal length 1.44× too long, scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
+| A2 | Depth error vs robot ground truth | partial (PennPAL stereo + mono done; A5 episodes in the A5 chain) | Stereo 4.4–4.6% too far on the robot; mono 2.25–2.63× too far (not mainly the focal length: still 1.3–1.8× after correcting it; scale drifts between calls). Robot-referenced stereo: tape 3.6 cm off, 0 of 3 plain, 3 of 3 assist | §A2 |
 | A3 | Placement tolerance, friction | **done** (both mounts) | Friction is not the limit (0.5–1.5 all work). Tolerance along the closing axis +0.5 cm; best no-demo scene is +3.1 cm off there | §A3 |
 | A4 | Friction and mass from a VLM | partial (PennPAL done; A5 episodes after their reconstructions) | Qwen: tape rubber, μ 1.2, 0.05 kg. Demo-calibrated 3 of 3 → 2 of 3 plain (lighter tape flicked onto the rim); no-demo scene unchanged (0 of 3 plain) | §A4 |
 | A5 | DROID baseline (~8 episodes) | running: 4 of 8 done (1 had no scene), episode 5 reconstructing | **0 successes in every condition so far**, by the rule and by eye. Closest: GuptaLab stereo + robot-ref 2.1 cm off (cube released beside the 3 cm target). Failures are geometry, not grip: 4–30 cm off at the grasp | §A5 |
@@ -132,9 +132,12 @@ mask sits on the arm):
 | absolute error, median | 44.9 cm | 56.8 cm | — |
 | rendered depth, median | 0.37 m | 0.35 m | |
 
-- DA3's estimated focal length at 448×252 is **265 px; KarlP's is 185 px** (1.44× too long). Monocular metric depth
-  scales with the assumed focal length, and 1.44× matches the 1.3–1.45× object error found on Nov 23. The robot, the
-  nearest thing in view (0.35 m), is off by more than that.
+- In this 3-frame call DA3 predicted a focal length of **265 px at 448×252; KarlP's is 185 px** (1.43× too long), and
+  DA3-Nested's metric depth is proportional to its predicted focal length (source check below). **Correction
+  (Dec 9, 04:00):** correcting for it still leaves the robot **1.56× / 1.83× too far**, and the scene's own 15-frame
+  DA3 run predicted 180 px, within 3% of the truth, yet that scene is 1.49× too far. The focal length is not the
+  main source of the monocular error; DA3's metric depth itself is. (Earlier text here said the 1.44× focal error
+  explained the Nov 23 object error; it does not.)
 - **DA3's scale is not stable across calls:** on frame 0 this 3-frame run reads **1.67×** the depth of the scene's own
   15-frame DA3 run (median ratio over all pixels).
 - **Robot-referenced scale for the monocular scene** = median(rendered / DA3) over both steps' robot pixels (0.402) ×
@@ -206,6 +209,21 @@ episode counts in every condition's denominator; a condition that could not run 
 | CLVR 2023-05-18_191202 | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) | not run (no scene) |
 | **success, plain / assist** | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 | 0 of 4 / 0 of 4 |
 <!-- /a5 -->
+
+**Condition c6 (added Dec 9, 03:55, at the user's request, rule fixed before any c6 replay): mono scene, DA3 focal
+length replaced by the known one.** Source check: DA3-Nested ignores passed-in intrinsics unless extrinsics are
+also given (`model/da3.py`, the camera encoder runs only when extrinsics is not None). Its metric depth is
+`depth × f_pred / 300` (`utils/alignment.py:118`), with the any-view depth least-squares-aligned to it, so the scene
+scales linearly with f_pred. c6 = the mono scene × s_K, s_K = f_known / mean f_pred over the scene's stage-2 frames,
+both at DA3's resolution (`probes/a5_focal_fix.py`). It uses only the camera calibration (fair for EPIC with known
+intrinsics), not the robot or the demo. Run with the by-eye bodies, plain and assist, same replay settings. Not
+in the rule table (added after its rules were fixed).
+
+| episode | f_pred, scene's stage 2 (px) | f_known (px) | s_K | for comparison: robot-referenced mono s (c2) |
+|---|---|---|---|---|
+| PennPAL | 180.2 | 184.7 | 1.025 | 0.673 |
+| GuptaLab 10:59:41 | 207.9 | 182.8 | 0.879 | 0.487 |
+| IRIS | 197.3 | 183.0 | 0.927 | 0.725 |
 
 **Second table: bodies chosen by eye** (deviation decided at 03:10 after episodes 1–2 showed the string rule failing
 on both, before any other A5 replay; applied to all 8; `probes/a5_chain_eye.sh` reuses each episode's GPU outputs,
