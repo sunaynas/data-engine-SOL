@@ -121,8 +121,29 @@ The monocular error is almost entirely along the camera ray; sideways and vertic
 Plain 0 of 3 (last week 0 of 5 at s = 1); assisted 3 of 3. The robot-referenced correction puts both pads on the
 tape's wall; the tape still slips out without the assist. Runs `runs/a2-replay/PennPAL-stereorobot-PJ*-*`.
 
-**Not yet run (GPU):** SimFoundry's monocular depth on frame 0 + an arm-visible frame together; stereo for the A5
-episodes; the monocular robot-referenced scene.
+**Monocular depth on the robot** (`probes/a2_mono_depth.py`, `527e81c`; GPU 11 s, peak 11,033 MiB whole card, no
+other user). SimFoundry's DA3 (`DA3NESTED-GIANT-LARGE-1.1`, res 448, single pass) on frames 0, 57 and 70 of PennPAL in one
+call, compared with the rendered robot (sim mask eroded 3 px; overlay `figures/a2_mono_robot_overlay.png` confirms the
+mask sits on the arm):
+
+| PennPAL, robot pixels | step 57 | step 70 | stereo (Nov 23 §5b, last week's reference) |
+|---|---|---|---|
+| depth / rendered depth, median (IQR) | **2.25** (2.16–2.45) | **2.63** (2.52–2.82) | 1.044 / 1.046 |
+| absolute error, median | 44.9 cm | 56.8 cm | — |
+| rendered depth, median | 0.37 m | 0.35 m | |
+
+- DA3's estimated focal length at 448×252 is **265 px; KarlP's is 185 px** (1.44× too long). Monocular metric depth
+  scales with the assumed focal length, and 1.44× matches the 1.3–1.45× object error found on Nov 23. The robot, the
+  nearest thing in view (0.35 m), is off by more than that.
+- **DA3's scale is not stable across calls:** on frame 0 this 3-frame run reads **1.67×** the depth of the scene's own
+  15-frame DA3 run (median ratio over all pixels).
+- **Robot-referenced scale for the monocular scene** = median(rendered / DA3) over both steps' robot pixels (0.402) ×
+  that link ratio (1.673) = **0.673**, i.e. the reconstructed mono scene is 1.49× too far. For comparison, the
+  demo-calibrated scales were 0.69 (RAIL mono, Dec 4) and 0.90 (PennPAL stereo). It is applied to the A5 PennPAL
+  scene as condition 2 (`--scale 0.673`).
+
+Stereo and monocular robot checks for the A5 episodes, and the replays at the robot-referenced mono scale, come from
+the A5 chain (§A5).
 
 ## A5. More DROID episodes: selection rule (fixed 2026-12-08 22:15, before any candidate was listed or replayed)
 
