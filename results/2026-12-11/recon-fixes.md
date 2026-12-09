@@ -215,3 +215,24 @@ demo, no robot pose. Applied on top of F1 (`--snap-scale depth`).
 episodes with a scene (CLVR: no scene, counted). Same replay settings and success rule as A5; the error breakdown
 above is rerun on c9. Reading: does the grip site still close above the object, does the cube slide stop, and does
 the grasp distance move toward the 0.5 cm tolerance.
+
+## c9 (F4–F6) first result, and F7 (rule fixed Dec 9, after c9 and the diagnosis below, before any F7 code)
+**c9 result (by eye bodies, plain; auto identical):** still 0 of 8. Grasp distance vs c8: GuptaLab 10:59 6.6 → 4.3 cm,
+GuptaLab 11:02 4.3 → 7.1, IRIS 4.8 → 4.9; both AUTOLab scenes now break in the settle (container moves 6.5–6.8 cm;
+distances 6.8 / 6.7 cm); ILIAD still breaks. With every object starting on the plane, the settle still moves the
+target 0.5–2.5 cm and the cubes now slide **more** (3.6 and 5.2 cm).
+
+**Diagnosis (`runs/fix/` notes; measured on the c9 scenes):** the angle between "down" and the nearest large face of
+each object's convex hull (faces ≥ 10 % of the largest face's area). An object resting on a face has 0°. Measured:
+cubes 16–35°, IRIS cup 12°, AUTOLab cups 30°, 39°, **83° and 89°** (lying on their side), ILIAD cup 44°; only the ILIAD
+pen is near rest (6°). In the video every one of them stands upright. **The objects start in poses they cannot rest
+in**, so physics tips them over at the start: that is the settle motion and the cube slide. The orientation comes
+from SimFoundry's single-view pose (stage 8); d2c corrects only the scene's overall "up" (one rotation for all
+objects), not each object's.
+
+**F7, objects rest on a face (video-only, physical prior: objects on a table are at rest).** Per object, before F6
+and F5: among its convex-hull faces with area ≥ 10 % of the largest, take the one whose outward normal is closest to
+straight down (−plane normal); rotate the object about its centre by the smallest rotation that points that normal
+straight down. Recorded: the rotation angle and which face. Known risk, accepted in advance: an object whose two large
+faces are top and bottom (a cup) can be put upside down if the top is nearer. Then F6 (height along the normal) and F5
+(rest on the plane) as before. **Condition c10 = c9 + F7**, same everything else.
