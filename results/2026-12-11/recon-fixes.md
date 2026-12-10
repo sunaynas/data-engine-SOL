@@ -339,3 +339,30 @@ reported too (a model that only wins in-sample does not count). No scene is rebu
   objects:** measure the calibration on the robot itself. Overlay the arm rendered with KarlP's cam2base on the real arm
   in several frames (D0 did this by eye), and fit the yaw/shift that best aligns the silhouettes. A yaw of ~1.8° would
   show up as a ~2 cm shift at the arm's range.
+
+## Context: DROID's camera calibration is known to be imperfect (literature, Dec 9; snippets, papers not yet read in full)
+- KarlP's release (the calibration we use) exists because the original DROID calibrations were noisy; it re-calibrates
+  ~36k episodes ([KarlP/droid](https://huggingface.co/KarlP/droid)).
+- With the **original** DROID calibration, rendered robot masks barely overlap the real robot (IoU 0.02 vs 0.84 with a
+  learned estimate) ([CtRNet-X, arXiv 2409.10441](https://arxiv.org/pdf/2409.10441)).
+- Two independent good calibrations of the same DROID views disagree by a median **~1.4 cm and 1.6°**
+  ([Checkerboard No More, arXiv 2611.41721](https://arxiv.org/pdf/2611.41721)); see also
+  [CalibAll, arXiv 2511.17001](https://arxiv.org/pdf/2511.17001) and [3DROID, arXiv 2610.01744](https://arxiv.org/pdf/2610.01744)
+  (refined extrinsics; some scenes ship all-zero intrinsics).
+
+**Why it matters for presenting:** our sideways bias (~1.8°, ~2 cm) is the size of the disagreement between good
+calibrations reported by others. Part of the DROID placement error may be calibration, not reconstruction. This is a
+DROID-test issue only: EPIC has no robot calibration (its robot frame comes from the reconstruction).
+
+## Direct calibration check on the robot (rule fixed Dec 10, before code or results)
+**Diagnostic only: no scene is rebuilt and no replay is rerun from it.** Per intact c11 scene (5), **frame 0 only**
+(the robot at its start pose, before the demo moves it):
+- Render the Panda arm links (no gripper) at the recorded step-0 joints with KarlP cam2base, as a depth image at the stereo resolution.
+  Take the stereo points from frame 0's stereo depth inside the rendered arm silhouette, dilated 20 px.
+- Fit a rigid correction (rotation + translation) with trimmed ICP (keep the closest 80 %, 30 iterations), rendered
+  arm → stereo points.
+- Report: arm rms before / after, the correction as yaw about base z (°), its total rotation (°), and the horizontal
+  shift it implies at the objects (cm). A scene is unreliable if fewer than 500 arm points or after-rms > 2 cm.
+- **Test:** map each of the 10 object centres through the corrected calibration and recompute the sideways error against the same
+  grip sites. The calibration **explains** the bias if the mean sideways error shrinks by ≥ 50 % and the horizontal rms
+  falls. If yes, a frame-0-calibrated condition can be proposed later as a separate condition (never replacing c11).
