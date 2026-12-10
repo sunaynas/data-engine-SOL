@@ -215,6 +215,8 @@ def main():
     ap.add_argument("--spec", required=True, type=Path, help="scene_spec.json from r1_build_mjcf.py")
     ap.add_argument("--episode-dir", required=True, type=Path)
     ap.add_argument("--karlp", required=True, type=Path)
+    ap.add_argument("--cam2base-json", type=Path, default=None,
+                    help="F9: refined cam2base (4x4 under key c2b_new) replacing KarlP's; default KarlP")
     ap.add_argument("--object", required=True, help="body name of the moved object, e.g. o1")
     ap.add_argument("--container", required=True, help="body name of the container / target, e.g. o0")
     ap.add_argument("--grip", default="position", help='"position": ctrl = 0.8*cmd; "binary": full close while cmd > 0.5 '
@@ -255,6 +257,8 @@ def main():
     serial = next(k for k in ext if k.isdigit())
     intr = json.loads((args.karlp / "intrinsics.json").read_text())[uuid][serial]
     c2b = cam2base_matrix(np.asarray(ext[serial]))
+    if args.cam2base_json is not None:  # F9 (Dec 10)
+        c2b = np.asarray(json.loads(args.cam2base_json.read_text())["c2b_new"], dtype=float)
     f0 = h5py.File(args.episode_dir / "trajectory.h5")
     g0 = f0["action/gripper_position"][:]
     scale_info = {"mode": args.scale, "s": 1.0}

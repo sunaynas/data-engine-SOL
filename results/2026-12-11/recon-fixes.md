@@ -423,3 +423,28 @@ robot with the real robot mask **at frame 0** (Nelder–Mead from zero, then kee
 scene is then rebuilt from the same stereo, masks and settings as c11 with the refined cam2base (objects mapped to the
 base through it), and replayed plain and with assist. **c12 = c11 + F9.** The 3 failed-scene episodes are counted as
 before. Success: same rule as A5.
+
+## F9 result: the frame-0 silhouette calibration makes placement worse (Dec 10)
+`probes/f_robot_masks.py` (SAM 3, GPU 89 s, peak 6.4 GB), `probes/f_calib_silhouette.py`, `probes/f_c12.sh`;
+`runs/fix/calib_sil/<scene>/calib.json` + `overlay.jpg`, tables `runs/fix/table_c12_{eye,auto}.md`.
+
+| scene | robot-mask IoU, frame 0: before → after | IoU at the grasp (not used by the fit) | correction | object/container error vs real grip site, c11 → c12 |
+|---|---|---|---|---|
+| AUTOLab 12:38 | 0.70 → 0.75 | 0.79 → 0.84 | 1.6°, 0.4 cm | 6.3 → 6.5 / 3.5 → 3.6 cm |
+| AUTOLab 12:46 | 0.71 → 0.77 | 0.78 → 0.81 | 1.8°, 1.0 cm | 5.9 → 6.1 / 6.3 → 6.7 |
+| IRIS | 0.73 → 0.83 | 0.74 → 0.85 | 1.9°, 2.5 cm | 3.2 → 4.4 / 2.1 → 2.6 |
+| GuptaLab 10:59 | 0.62 → 0.71 | 0.58 → 0.71 | 4.9°, 3.4 cm | 1.9 → 1.7 / 1.3 → 3.1 |
+| GuptaLab 11:02 | 0.09 → 0.30 (robot barely in view; SAM 3 missed it) | 0.59 → 0.23 | 4.9°, 7.3 cm | 1.7 → 9.1 / 1.6 → 8.1 |
+
+**c12: 0 of 8 plain, 0 of 8 with assist** (c11: 0 / 1). Horizontal rms vs the real grip site 3.89 → **5.72 cm**.
+Grasp distances grew in every scene. ILIAD has no F9 fit (not among the 5) and is counted not run. **F9 is refuted
+as a fix.**
+- In 4 of 5 scenes the frame-0 fit really does line the whole robot up better, including at the grasp frame it never
+  saw. Yet the objects end up farther from the real gripper.
+- So whole-robot overlap is the wrong target. It is dominated by the big links near the camera, and a correction that
+  improves it can move the table region the wrong way.
+- The by-eye observation stands: at the grasp the rendered gripper sits left of the real one. But no frame-0-only
+  measurement has yet recovered that offset at the table.
+
+**c11 stays the best condition.** The `--cam2base-json` option is kept, off by default; the default reproduces c11 exactly
+(checked on GuptaLab 10:59).

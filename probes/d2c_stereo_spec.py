@@ -82,6 +82,8 @@ def main():
     ap.add_argument("--stereo", required=True, type=Path, help="d2a dir with depth_000.npy, stereo.json, masks.npz")
     ap.add_argument("--episode-dir", required=True, type=Path)
     ap.add_argument("--karlp", required=True, type=Path)
+    ap.add_argument("--cam2base-json", type=Path, default=None,
+                    help="F9: refined cam2base (4x4 under key c2b_new) replacing KarlP's; default KarlP")
     ap.add_argument("--objects", required=True, help='JSON body -> mask name, e.g. {"o1":"tape","o0":"plate"}')
     ap.add_argument("--thick", type=float, default=0.04)
     ap.add_argument("--depth-scale", type=float, default=1.0,
@@ -102,6 +104,8 @@ def main():
     st = json.loads((args.stereo / "stereo.json").read_text())
     meta = json.loads(next(args.episode_dir.glob("metadata_*.json")).read_text())
     c2b = cam2base_matrix(np.asarray(json.loads((args.karlp / "cam2base_extrinsics.json").read_text())[meta["uuid"]][st["serial"]]))
+    if args.cam2base_json is not None:  # F9 (Dec 10)
+        c2b = np.asarray(json.loads(args.cam2base_json.read_text())["c2b_new"], dtype=float)
     depth = np.load(args.stereo / "depth_000.npy") * args.depth_scale
     sc = st["scale"]
     fx, cx, fy, cy = st["K_full"]
