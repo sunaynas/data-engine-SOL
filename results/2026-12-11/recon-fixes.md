@@ -366,3 +366,30 @@ DROID-test issue only: EPIC has no robot calibration (its robot frame comes from
 - **Test:** map each of the 10 object centres through the corrected calibration and recompute the sideways error against the same
   grip sites. The calibration **explains** the bias if the mean sideways error shrinks by ≥ 50 % and the horizontal rms
   falls. If yes, a frame-0-calibrated condition can be proposed later as a separate condition (never replacing c11).
+
+## Direct calibration check: result (`probes/f_calib_arm.py`, `runs/fix/calib_arm.json`)
+| scene | arm vs stereo before → after ICP | correction: yaw / total rotation | object centres moved |
+|---|---|---|---|
+| AUTOLab 12:38 | 0.70 → 0.35 cm | 0.9° / 2.1° | 1.6 cm |
+| AUTOLab 12:46 | 0.66 → 0.39 cm | 0.2° / 1.3° | 0.7 cm |
+| IRIS | 1.00 → 0.57 cm | 1.2° / 1.3° | 2.7–2.9 cm |
+| GuptaLab 10:59 | **3.51** → 0.29 cm | 1.9° / 3.7° | 6.1–6.3 cm |
+| GuptaLab 11:02 | **3.51** → 0.36 cm | 1.7° / 2.5° | 5.7 cm |
+All 5 fits are reliable by the rule (17–26k arm points, after-rms ≤ 0.6 cm).
+
+**Test, by the rule: the calibration does not explain the sideways bias.** The mean sideways error goes from −2.27 to
+−0.31 cm, but the horizontal rms gets **worse** (3.89 → 4.56 cm); the rule needed both. The mean shrinks only because
+errors cancel:
+- **AUTOLab and IRIS:** KarlP's calibration already agrees with the stereo view of the arm to 0.7–1.0 cm. The
+  correction barely moves the objects, and their sideways errors stay (−3.5 → −3.2, −4.8 → −4.7, −3.0 → −2.2 cm).
+  **The bias in these 3 scenes is not the calibration.**
+- **GuptaLab (one lab, same camera, two episodes):** the arm is off by 3.5 cm, so this calibration really is off by
+  ~2–4°, in line with the literature above. But the objects were already within 1–2 cm of where the real gripper
+  closed, and correcting moves them 6 cm past it (sideways −1.1 → +3.4 cm). So either the stereo depth is off in the
+  same way as the calibration (the two errors cancelled in c11), or the arm fit absorbed a stereo error. Can't tell
+  which from this.
+
+**For presenting:** DROID calibrations are imperfect (literature), and one of our two labs (GuptaLab) shows it on the
+robot (3.5 cm). But the calibration is **not** what makes the reconstructed objects land 2–5 cm to the side in the
+other scenes. That error is in the reconstruction (object placement), so it is ours to fix. Caveat: the stereo depth
+is the measuring stick for the arm too.
