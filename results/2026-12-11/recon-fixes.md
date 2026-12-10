@@ -404,3 +404,22 @@ scenes), the remaining candidates are:
 (1) the masks: which pixels count as the object (e.g. a mask offset from the depth image or bleeding to one side);
 (2) the yardstick: the real gripper not grasping/releasing at the object's centre.
 The arm check uses no masks, so it could not catch (1).
+
+## The replayed robot is offset from the real one: F9 rule (fixed Dec 10, before code or results)
+**Seen (Dec 10, by eye; `d0` overlays and grip-site projections):** the object masks sit on the objects. But the robot
+rendered from the recorded joints with KarlP's calibration sits left of the real robot in the image at the grasp
+(GuptaLab, IRIS; visible at frame 0 in GuptaLab). The scene is placed relative to the camera, the robot relative to
+the calibration, so a calibration error near the table shows up as object error, even though the frame-0 arm-depth ICP
+looked fine.
+
+**Measure (diagnostic, uses demo frames only to grade):** SAM 3 masks of the real robot (prompts "robot arm" and
+"robot gripper", union of instances, conf 0.3) at frame 0 and at the grasp step, 5 intact scenes. Score = IoU of the
+rendered robot silhouette (robosuite Panda + Robotiq85, recorded joints) with the real robot mask, at the grasp step,
+before and after F9.
+
+**F9 (the fix; frame 0 only, so it is fair: a robot knows its start pose and can see itself):** refine cam2base by a
+small rigid correction (3 rotation, 3 translation; |rot| ≤ 5°, |t| ≤ 10 cm) that maximises the IoU of the rendered
+robot with the real robot mask **at frame 0** (Nelder–Mead from zero, then keep only if the frame-0 IoU rises). The
+scene is then rebuilt from the same stereo, masks and settings as c11 with the refined cam2base (objects mapped to the
+base through it), and replayed plain and with assist. **c12 = c11 + F9.** The 3 failed-scene episodes are counted as
+before. Success: same rule as A5.
