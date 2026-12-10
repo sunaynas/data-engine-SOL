@@ -393,3 +393,14 @@ errors cancel:
 robot (3.5 cm). But the calibration is **not** what makes the reconstructed objects land 2–5 cm to the side in the
 other scenes. That error is in the reconstruction (object placement), so it is ours to fix. Caveat: the stereo depth
 is the measuring stick for the arm too.
+
+## Where the sideways error enters (Dec 10, read-only check)
+Sideways offset from the real grip site of (a) the fitted mesh centre and (b) the raw stereo points' centroid (the
+object's masked, eroded stereo points; no mesh involved). Same 10 objects:
+fitted / raw (cm): −1.1/−1.2, −0.7/−1.0, −1.6/−1.6, −1.6/−1.4, pen −3.0/−1.9, −2.0/−2.1, −3.5/−3.5, −3.4/−3.7, −0.9/−0.8, −4.8/−5.0.
+**The mesh fit is not the cause:** the raw stereo points are already off sideways by the same amount (within
+0.3 cm, pen 1.1 cm). The error is in the points, before any fitting. Since the stereo sees the arm in the right place (≤ 1 cm in 3 of 5
+scenes), the remaining candidates are:
+(1) the masks: which pixels count as the object (e.g. a mask offset from the depth image or bleeding to one side);
+(2) the yardstick: the real gripper not grasping/releasing at the object's centre.
+The arm check uses no masks, so it could not catch (1).
