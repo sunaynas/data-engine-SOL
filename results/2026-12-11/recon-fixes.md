@@ -580,3 +580,25 @@ GuptaLab 11:02 and IRIS are never lifted, even with the assist, so they fail at 
 
 **Next:** find why the grasped cups sit about 3 cm too far along the ray. Candidates: the cup mesh too wide (its
 camera-facing wall fitted to the stereo points pushes the centre back), or the stereo seeing the cup's far inner wall.
+
+## Correction to the release check, and F10/F11: rule (fixed Dec 11, before any replay with them)
+**Correction.** "The sim cup starts ~3 cm too far and the fingers drag it" (release check, reading 1-3) is **wrong**. It
+compared positions at the step the close *command* passes 0.5. The arm is still moving then: from that step until the real
+gripper has closed (recorded `robot_state/gripper_position` levels off 4-11 steps later) the grip site itself moves 3-4 cm
+along the ray, and in the first 8 steps the sim cup moves only ~1 cm. At real closure the AUTOLab grip site is 1.7-2.5 cm
+from the cup centre along the ray, about a wall radius. The cups' "2.5-3.1 cm unexplained" along-ray error is this timing error in the metric.
+All earlier grasp distances in this file use the command step and share it.
+**Two replay faults found (seen before this rule: the scenes without a replay, and the c11 trajectories):**
+- **Objects rock on one contact.** MuJoCo returns one contact point for a convex mesh on a box unless `multiccd` is enabled.
+  Standing still for 5 s, robot parked: GuptaLab 11:02 cube drifts 4.2 cm (0.2 with multiccd), its container 12.7 cm (0.2);
+  10:59 cube 0.9 (0.3), container 0.7 (0.25); AUTOLab cup 0.04 either way; IRIS pen 2.8 (2.6, not fixed). This is the
+  cube slide left unexplained on Dec 9.
+- **The sim gripper closes before the real one.** It shuts fully at command > 0.5 (about 6 steps at 0.1 m/s), while the real
+  one is still closing and the arm is still approaching.
+**F10:** `multiccd` on (`--multiccd`). **F11:** the jaw follows the robot's own recorded opening
+(`robot_state/gripper_position`, width = 8.5 cm x (1 - value)) until that closing levels off (first step >= 98 % of its maximum
+between the command and the release), then squeezes at 40 N as before; after the command drops it opens, never ahead of the recorded
+opening (`--grip recorded`). The arm already replays recorded joint positions, so this treats the gripper the same way. It is
+robot state, not scene information: no object is placed, scaled or moved with it.
+**Conditions (scenes = c11, unchanged):** c13 = c11 + F10; c14 = c11 + F10 + F11. Both maps, plain and assist, all 8 episodes in
+the denominator. Success = the A5 rule, unchanged. Defaults must reproduce c11 exactly. Both conditions are reported whatever they give.
