@@ -472,3 +472,53 @@ recorded grip site? Diagnostic only: no scene rebuilt, no replay rerun. 5 intact
     calibration.
   - Otherwise inconclusive.
 - **S3 depth scale (context, along the ray).** Report the existing d2b robot-vs-stereo depth ratios (`stereo_check.json`).
+- **Amendment (Dec 11, after the first run's overlays, before any valid S2 number):** "lowest robot points" also picks
+  up the robot's base, which sits on the table (overlays: red on the pedestal, 40–55 cm from the object), so that run
+  fails the rule's own validity check and is discarded. Fix: split the low points into image-connected clusters
+  (≥ 50 points) and take the cluster whose 3D centroid is nearest the object centroid (base and gripper are ≥ 30 cm
+  apart, so the choice does not shift the chosen cluster's centroid). Still calibration-free. Pass criteria unchanged.
+- **Amendment 2 (Dec 11):** with amendment 1 only IRIS was valid (seen: object − fingertips −0.7 cm sideways). In the
+  other 4 the base is the lowest robot part and the gripper lies above the 3 cm band. Fix: first keep robot points
+  within 25 cm (3D) of the object centroid (the whole gripper and wrist fit; the base is ≥ 30 cm away), then take the
+  lowest 3 cm of those. Pass criteria unchanged; IRIS's number above is disclosed as seen before this change.
+
+## Stereo self-consistency check: result (`probes/f_stereo_selfcheck.py`, `runs/fix/stereo_selfcheck/`)
+**S1: our lens is right.** In all 5 scenes KarlP's cam2base equals DROID's own `_left` extrinsics (0.0 cm; 11.6–12.6 cm
+from `_right`). The left image and the left calibration match.
+
+**S2 (amended rule above; fingertip overlays checked by eye: on the fingers in 4 scenes; GuptaLab 10:59 invalid, no
+low gripper cluster near the object).** Object centroid minus real point, horizontal, cm (along ray / sideways):
+
+| scene | object | vs real fingertips (stereo, no calibration) | vs FK grip site (KarlP) | fingertips vs FK grip site |
+|---|---|---|---|---|
+| GuptaLab 11:02 | cube | −0.8 / **−0.7** | −0.7 / −1.6 | 0.1 / −0.9 |
+| IRIS | pen | 3.5 / **0.6** | −1.7 / −1.8 | −5.1 / −2.5 |
+| AUTOLab 12:38 | cup | 7.6 / **−3.8** | 4.0 / −3.5 | −3.6 / 0.5 |
+| AUTOLab 12:46 | cup | 8.1 / **−3.3** | 4.4 / −0.8 | −3.6 / 2.7 |
+| mean sideways | | **−1.8** | **−1.9** | |
+
+**By the rule:** the fingertip mean (−1.8) is within 0.7 cm of the FK mean (−1.9). So the sideways bias is also there
+in the camera's own view and is **not** caused by the calibration. The cause lies in where the object centre is taken or
+in an off-centre real grasp.
+
+**What the table shows (observation, not part of the rule):** the scenes split by object type.
+- **Small solid objects (cube, pen):** the stereo object is within 0.7 cm sideways of the real fingers. Here the stereo is
+  right, and it is the FK grip site that is 1–2 cm off (robot side: calibration or gripper model).
+- **Cups:** the real fingers close 3.3–3.8 cm to the side of the cup's centre, about one cup radius. The real robot
+  grasps the **rim**, not the centre (fingertips 9–11 cm above the table, at rim height). The FK site agrees with the
+  real fingers here (sideways 0.5 / 2.7). So for cups, most of the "sideways error" is the metric (object centre vs
+  grip point), not a misplaced cup. This matches c10/c11, where the AUTOLab 12:38 cup was really lifted.
+- **Along the ray,** the fingertips are measured on their camera-facing surface, so they are biased toward the camera by
+  the finger's thickness. Along-ray numbers here are not comparable.
+
+**S3 (context):** robot depth, stereo / rendered, at the grasp: AUTOLab 1.006, IRIS 1.019, **GuptaLab 1.093–1.096**
+(3.5 cm). The GuptaLab stereo disagrees with the robot model in depth by 9 %, which fits the 3.5 cm arm offset found
+there (§ direct calibration check).
+
+**Consequences.**
+1. The single sideways-error number mixes two things, and the cup half of it is not an error. Grading object
+   placement by "object centre vs grip site" is wrong for objects grasped off-centre.
+2. The stereo reconstruction is consistent with the real gripper to ≤ 0.7 cm sideways on the two small objects where
+   this can be checked. The remaining 1–2 cm there is on the robot side.
+3. So the cups fail for another reason than placement: the AUTOLab 12:38 cup is lifted and then released 7 cm outside the
+   container. Next: grade the containers against the real fingertips at release in the same way.

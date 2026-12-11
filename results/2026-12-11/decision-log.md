@@ -89,6 +89,23 @@ gripper actually closed. A parallel gripper tolerates about 1–2 cm.
   frame 0 and SAM 3 missed it (IoU 0.09).
 - **Decision.** F9 is kept as an option (`--cam2base-json`), off by default. c11 stays the baseline.
 
+### 2.7 Is the stereo itself shifted? Stereo self-consistency check: no, and the "sideways error" is partly the metric
+- **Why tried.** §2.5 put the error in the raw stereo points. The cheap remaining candidates were the wrong lens, a
+  stereo shift, or the calibration. The decisive test locates the real gripper in the camera's own 3D at the grasp
+  frame, with no calibration involved.
+- **Rule** `a796634` plus two amendments recorded before valid numbers (the base was picked up instead of the fingers).
+  **Result:** recon-fixes.md, "Stereo self-consistency check: result".
+- **What it showed.**
+  - The lens is right in all 5 scenes.
+  - Against the real fingertips, the mean sideways error is −1.8 cm, against −1.9 cm with the calibrated robot. So by
+    the rule, the calibration is **not** the cause.
+  - Per scene, cube and pen sit within 0.7 cm of the real fingers. The cups are 3.3–3.8 cm off because the real robot
+    grasps the **rim**, one radius from the centre.
+- **Decision.**
+  - Stop treating "object centre vs grip site" as the placement error for cups: it is not an error there.
+  - Small objects: stereo is right; a 1–2 cm robot-side offset remains.
+  - Next: grade containers against the real fingertips at release, to find why carried cups land outside.
+
 ## 3. Literature: DROID calibration is known to be imperfect (verified Dec 11)
 Each claim below was checked against the source text on Dec 11. Quotes are verbatim.
 
