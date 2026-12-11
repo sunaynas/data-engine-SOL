@@ -54,7 +54,7 @@ carried with assist, released beside the target cube.
 **The other items in one line each:** B1: stages 6 (FLUX) and 7 (Hunyuan) change object shapes run to run, stage
 8's seed does not, but stage 8 is not repeatable at a fixed seed. B2: VLM-chosen colliders: no consistent gain on
 EPIC 1096 (IoU −0.04 / +0.09 / +0.05); on PennPAL it picked the ring correctly. B3: collider-based overlap took the
-deepest start overlap from 53 to 1.8 mm. B4: not run; being set up since Dec 11 (Isaac Sim was never the blocker, see §B4). B5: Restormer barely sharpens this frame (+6 %); the sharpest nearby frame builds more objects (7 vs 3) but 4 of 7 move in the settle; one run each. C: no hand-pose
+deepest start overlap from 53 to 1.8 mm. B4: ran on Dec 11; the kitchen loads in Isaac Sim with 5 objects, but the sink area is partly invented (see §B4). B5: Restormer barely sharpens this frame (+6 %); the sharpest nearby frame builds more objects (7 vs 3) but 4 of 7 move in the settle; one run each. C: no hand-pose
 model installable this week (MANO license).
 
 ## Status
@@ -69,7 +69,7 @@ model installable this week (MANO license).
 | B1 | Seed spread by stage | **Done** (8 variants, 5 objects each) | Stages 6 and 7 change the shapes (box size changes 4–5 of 5 objects by 3–59 %); stage 8's seed does not (0 of 5), but stage 8 is not repeatable at the same seed (strainer 126° / 9 cm on the repeat). Also found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
-| B4 | SimFoundry background stage | **not run, setup in progress** (Dec 11) | Download limit lifted Dec 11; models and envs installing. Step 1 (object masks) works with local Qwen instead of paid Gemini. No background reconstructed yet | §B4 |
+| B4 | SimFoundry background stage | **done** (1 clip, 1 run) | 350-frame kitchen clip: background and 5 objects load together in Isaac Sim and line up with the video. Faults: inpainting invented surfaces at the sink, the moving cupboard door smears, the pan falls 18.7 cm off its stack in the settle. Background is visual only (no collision) | §B4 |
 | B5 | Motion blur | **done** (3 variants, one run each); RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
@@ -563,7 +563,37 @@ Figure `figures/b5_variants.jpg` (per variant: input frame | stage-5 detections,
 input). Data `data/b5/<variant>/`. GPU per variant (whole-card peaks, no other user): stage 5 435–834 s (20.9 GB),
 stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64–103 s (5.8 GB); wall 06:17–08:23 for all three.
 
-## B4. SimFoundry's background reconstruction: **not run, setup in progress**
+## B4. SimFoundry's background reconstruction: **done, one clip, one run**
+
+**Result, Dec 11 (night).** Clip `clip_A_task`, 350 frames at 672x384, local Qwen, $0. Every step finished (`runs/b4/bg.log`, rc=0).
+Picture: [real clip (left) vs Isaac Sim from the same camera (right)](figs/b4_real_vs_isaac.jpg).
+
+| step | time |
+|---|---|
+| VOID pass 1 / pass 2 (remove objects and person) | 2155 s / 1370 s |
+| depth on the cleaned frames, seed cloud | 98 s, 8 s |
+| splat training | 2202 s |
+| bridge to the simulator frame, scene assets | 6 s, 74 s |
+
+- **It loads.** OmniGibson opened the scene file with the robot, 5 objects (rice cooker, dish rack, strainer, wok, towel) and the
+  background (`probes/b4_og_view.py`). The pipeline itself only writes the file.
+- **Alignment, by eye in 3 views:** rice cooker, rack, strainer and the cloth by the tap land about where they are in the video. Not measured in cm.
+- **Fit of the splat to the cleaned frames:** median PSNR 24.3 dB, range 18.6-30.1, on 63 of the 315 training frames
+  (`probes/b4_render_bg.py`). These are *training* views of *inpainted* frames: it is neither novel-view quality nor agreement with the real kitchen.
+- **Faults seen:**
+  - At the sink, where the stack stood, the inpainting invented surfaces, and they differ between frames (a tilted white grid in frames 0 and 44,
+    a dark flat panel in frame 88). What is really under the rack is never seen, so this area is not a reconstruction.
+  - The cupboard door moves in the clip and the splat assumes a still scene: it is smeared in frame 222. One slipper also stays in the floor (frame 300).
+  - The spatula was not masked, so it floats in the background. The mug and oranges were removed from the background but are not objects in the scene.
+  - The wok leaves the stack: 18.7 cm between the stage-12 and stage-14 poses. The strainer moves 6.7 cm.
+- **Not usable as-is for manipulation:** the background is a picture (`visual_only`), so a robot can't touch the counter or sink; the objects rest on a flat
+  floor plane. No robot rollout was run in this scene.
+- **What it took:** pyarrow 26.0.1 -> 21.0.0 in the `void` env (needs NumPy 2, env has 1.26.4; attempt 1 died there); person masks from SAM 3
+  (the stock prompt leaves people in); a fixed object list, because the model on frame 0 named only a pan and a mug.
+
+_History before this run:_
+
+**(Heading before the run: not run, setup in progress.)**
 
 **Update and correction, Dec 11 (the text below this block is from Dec 9):**
 - **Correction: Isaac Sim was never the blocker.** Isaac Sim 5.1.0, OmniGibson 3.8.0 and the robot assets have been in the
@@ -845,8 +875,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 - Not run: hand detection per frame and the derived grasp on EPIC 1096.
 
 ## Not run / Blocked
-- **B4 background stage: not run** (setup started Dec 11; see the correction in §B4). On Dec 9 it was listed as needing a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14
-  output (Isaac Sim EULA).
+- **B4:** one clip, one run. Alignment judged by eye, no held-out views, no robot rollout in the scene.
 - **RealVDeblur: blocked.** Needs the Wan2.1-T2V-1.3B base model (5.68 GB + 11.36 GB text encoder).
 - **Hand pose (C): blocked.** HaMeR / WiLoR need MANO (registration + license). Hand detection and the derived grasp
   on EPIC 1096: not run.

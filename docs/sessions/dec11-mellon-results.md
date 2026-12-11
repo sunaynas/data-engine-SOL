@@ -58,11 +58,11 @@ estimated.
 ## What blocks the next session
 - **Monocular depth scale on EPIC** (no robot for reference); this is the main blocker for EPIC grounding.
 - Snap free scale (cap or mask-extent scale), and body mapping by label → both need a fix before another DROID batch.
-- Hand pose: MANO license (HaMeR / WiLoR). B4: > 2 GB model (lifted Dec 11, setup in progress; Isaac Sim was already installed, so it was not a blocker). RealVDeblur: > 2 GB base model.
+- Hand pose: MANO license (HaMeR / WiLoR). B4: no longer blocked, done Dec 11 (below). RealVDeblur: > 2 GB base model.
 
 ## Added Dec 11 (night): replay and B4
 - **DROID replay: 1 of 8 plain, 2 of 8 with assist** (c17; was 0 and 1). Plain success AUTOLab 12:38 holds in 4 of 8 runs with the cup moved 0.5 cm. Frame-0 video only.
   What changed: contacts (F10), mesh width (F13), resting face and heading (F15), thin-object colliders (F16). Dropped: F11. Invalid: O1 oracle calibration.
 - **Blocks more successes:** in 4 scenes the object is 2-4 cm from where the jaws close (placement vs calibration not separated); AUTOLab 12:46's plain grip slips;
   CLVR and PennPAL have no stereo scene in these conditions and count as failures.
-- **B4:** running on the kitchen clip (`runs/b4/clip_A`, 350 frames, local Qwen, $0). No background result at the time of writing.
+- **B4:** done on the kitchen clip (1 clip, 1 run, 350 frames, local Qwen, $0). Background + 5 objects load in Isaac Sim and line up with the video by eye. Splat fit to the cleaned training frames: median 24.3 dB (63 of 315 frames). Faults: invented surfaces at the sink, smeared cupboard door, wok falls 18.7 cm in the settle, background has no collision. First attempt failed on pyarrow/NumPy in the `void` env (pinned 21.0.0).
