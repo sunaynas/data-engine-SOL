@@ -345,10 +345,12 @@ reported too (a model that only wins in-sample does not count). No scene is rebu
   ~36k episodes ([KarlP/droid](https://huggingface.co/KarlP/droid)).
 - With the **original** DROID calibration, rendered robot masks barely overlap the real robot (IoU 0.02 vs 0.84 with a
   learned estimate) ([CtRNet-X, arXiv 2409.10441](https://arxiv.org/pdf/2409.10441)).
-- Two independent good calibrations of the same DROID views disagree by a median **~1.4 cm and 1.6°**
-  ([Checkerboard No More, arXiv 2611.41721](https://arxiv.org/pdf/2611.41721)); see also
-  [CalibAll, arXiv 2511.17001](https://arxiv.org/pdf/2511.17001) and [3DROID, arXiv 2610.01744](https://arxiv.org/pdf/2610.01744)
-  (refined extrinsics; some scenes ship all-zero intrinsics).
+- ~~Two independent good calibrations of the same DROID views disagree by a median ~1.4 cm and 1.6° (arXiv 2611.41721)~~
+  **Retracted Dec 11:** that paper is withdrawn, and this figure is not in it; it came from a search snippet. Do not present it.
+- CalibAll ([arXiv 2511.17001](https://arxiv.org/abs/2511.17001), App. D) differs from DROID's recorded extrinsics by
+  a mean 4.4 cm / 3.9° on 14 of 20 DROID scenes. [3DROID, arXiv 2610.01744](https://arxiv.org/abs/2610.01744) says
+  "DROID camera poses can be noisy" and that some scenes ship all-zero intrinsics.
+- All sources re-checked verbatim on Dec 11: see [decision-log.md](decision-log.md) §3.
 
 **Why it matters for presenting:** our sideways bias (~1.8°, ~2 cm) is the size of the disagreement between good
 calibrations reported by others. Part of the DROID placement error may be calibration, not reconstruction. This is a
