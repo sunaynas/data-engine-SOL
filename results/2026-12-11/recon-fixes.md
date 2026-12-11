@@ -539,3 +539,44 @@ Release step = first step after the grasp with commanded gripper < 0.5 (as befor
 - **R2 (sim only, read existing c11 weld replays):** at the release step, the sim object COM relative to the sim grip
   site, compared with the same at the grasp step (does the object shift in the grip during the carry?). Also the final
   object position relative to the container box. Report only.
+
+## Release check: result (`probes/f_release_gpu.sh` GPU 295 s, peak 6.6 GB, card free at start; `f_stereo_selfcheck.py --role container --at release`, `runs/fix/release_check/`; `f_release_sim.py`, `runs/fix/release_sim.json`)
+**R1. Container centroid (frame-0 stereo) minus the real fingertips at release, cm (along ray / sideways).** The overlays
+show the points on the fingers, with the held object below them and outside the mask, in 4 scenes. AUTOLab 12:46 is
+invalid: no robot points within 25 cm of the container.
+
+| scene | container − real fingertips | container − FK site | horizontal, real | by the rule |
+|---|---|---|---|---|
+| GuptaLab 10:59 | −2.0 / 0.5 | 0.2 / −1.0 | 2.1 | real release off-centre (borderline) |
+| GuptaLab 11:02 | 0.5 / −1.9 | −1.1 / −1.4 | 2.0 (1.96) | near the centre by both |
+| IRIS | −2.2 / −1.3 | −1.1 / −2.0 | 2.6 | real release off-centre |
+| AUTOLab 12:38 | 1.6 / **−4.0** | 0.8 / −3.8 | 4.3 | real release off-centre |
+
+None of the 4 is "container misplaced relative to the real robot".
+- **AUTOLab 12:38, the cup carried to a cup:** the real fingers let go 4.0 cm to the side of the container's centre.
+  At the grasp, the real fingers held the cup 3.8 cm to the side of the cup's centre (S2: they hold the rim). The
+  two match: the real cup hung centred over the container. **The container is placed right.**
+
+**R2. Sim, the object relative to the sim grip site (world x, y, z cm):**
+
+| scene | at the grasp | 10 steps later | at release | lifted | outcome |
+|---|---|---|---|---|---|
+| AUTOLab 12:38, plain | −0.5, **−5.7**, −3.7 | −0.9, **−2.4**, −2.4 | −1.0, −3.1, −1.9 | 9.2 cm | released 7 cm outside |
+| AUTOLab 12:38, assist | −0.5, **−5.7**, −3.7 | −1.0, −2.2, −2.6 | −2.0, −2.1, −2.2 | 8.9 cm | lands 2.7 cm outside the box |
+| AUTOLab 12:46, plain | 1.3, **−5.0**, −1.3 | 0.3, −2.6, −2.0 | dropped during the carry | 0.1 | |
+| AUTOLab 12:46, assist | 1.3, **−5.0**, −1.3 | 0.3, −1.9, −2.1 | −0.3, −2.2, −1.8 | 8.0 | never let go (31 cm up; assist artifact) |
+| GuptaLab 10:59, assist | −0.6, −1.4, −2.2 | −0.5, −0.7, −2.1 | −0.5, −0.7, −2.1 | 4.7 | **success** |
+
+GuptaLab 11:02 and IRIS are never lifted, even with the assist, so they fail at the grasp, not the release.
+
+**Reading (cups):**
+1. In the sim, the cup starts about 5–6 cm from the closing point. The fingers close on its wall and drag it about
+   3 cm toward the gripper's centre. The real cup stayed where the real fingers held it, about 3.8 cm sideways.
+2. The real cup is carried at that offset and hangs centred over the container. The sim cup is carried about 3 cm
+   closer in, so it lands 3 cm off: 2.7 cm outside the box with the assist, 7 cm outside plain.
+3. **So the cups' remaining error is not the container and not the calibration.** The sim cup sits about 3 cm farther
+   from the real fingers than the real cup did, along the camera ray. This is the "2.5–3.1 cm unexplained" along-ray
+   error found for the grasped cups earlier. The closing fingers turn it into a carry offset.
+
+**Next:** find why the grasped cups sit about 3 cm too far along the ray. Candidates: the cup mesh too wide (its
+camera-facing wall fitted to the stereo points pushes the centre back), or the stereo seeing the cup's far inner wall.

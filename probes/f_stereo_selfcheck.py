@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from d0_droid_calib_check import cam2base_matrix  # noqa: E402
 
 ap = argparse.ArgumentParser(); ap.add_argument("--scenes", nargs="+", required=True)
+ap.add_argument("--role", default="object", choices=["object", "container"]); ap.add_argument("--at", default="grasp", choices=["grasp", "release"])
+ap.add_argument("--depth-root", type=Path, default=None, help="dir holding <scene>/depth_<k>.npy (default: runs/a5/<scene>/stereo)")
 ap.add_argument("--cond", default="c11_stereo_refit"); ap.add_argument("--out", type=Path, required=True); a = ap.parse_args()
 a.out.mkdir(parents=True, exist_ok=True)
 KP = json.loads((Path.home() / "vla-recon/droid/karlp/cam2base_extrinsics.json").read_text())
@@ -48,6 +50,9 @@ for sc in a.scenes:
     fx, cx, fy, cy = [v * s for v in st["K_full"]]
     R = Path(f"runs/fix-eye/{sc}"); rep = json.loads((R / "replay" / f"{a.cond}-none" / "replay.json").read_text())
     z = np.load(R / "replay" / f"{a.cond}-none" / "traj.npz"); k = rep["grasp_step"]
+    if a.at == "release":  # release check (rule fd6cfa9): first step after the grasp with commanded gripper < 0.5
+        g = z["g"]; k = next((i for i in range(k + 1, len(g)) if g[i] < 0.5), len(g) - 1)
+    D = a.depth_root / sc if a.depth_root else A
 
     def backproject(depth, mask):
         vv, uu = np.nonzero(mask); dz = depth[vv, uu]; g = np.isfinite(dz) & (dz > 0)
@@ -56,16 +61,18 @@ for sc in a.scenes:
 
     d0 = np.load(A / "depth_000.npy"); Hd, Wd = d0.shape; M = np.load(A / "masks.npz")
     Pt, _, _ = backproject(d0, binary_erosion(down(M["table"], Hd, Wd, s), iterations=2)); n, dpl = ransac_plane(Pt)
-    Po, _, _ = backproject(d0, binary_erosion(down(M["object"], Hd, Wd, s), iterations=2)); obj = Po.mean(0)
+    Po, _, _ = backproject(d0, binary_erosion(down(M[a.role], Hd, Wd, s), iterations=2)); obj = Po.mean(0)
 
-    dk_path = A / f"depth_{k:03d}.npy"; rm_path = Path(f"runs/fix/robot_masks/{sc}/robot_{k}.png")
-    row = {"scene": sc, "grasp_step": int(k), "S1_karlp_to_droid_left_cm": s1["left"], "S1_karlp_to_droid_right_cm": s1["right"],
+    dk_path = D / f"depth_{k:03d}.npy"; rm_path = Path(f"runs/fix/robot_masks/{sc}/robot_{k}.png")
+    row = {"scene": sc, "role": a.role, "at": a.at, "step": int(k), "S1_karlp_to_droid_left_cm": s1["left"], "S1_karlp_to_droid_right_cm": s1["right"],
            "S3_d2b": json.loads((A / "stereo_check.json").read_text())["frames"]}
     if not (dk_path.exists() and rm_path.exists()):
         row["S2"] = f"missing {dk_path.name if not dk_path.exists() else rm_path}"; rows.append(row); print(row); continue
     dk = np.load(dk_path); rm = cv2.imread(str(rm_path), 0) > 127
     Pr, vv, uu = backproject(dk, binary_erosion(down(rm, Hd, Wd, s), iterations=2))
     near = np.linalg.norm(Pr - obj, axis=1) < 0.25; Pr, vv, uu = Pr[near], vv[near], uu[near]  # amendment 2
+    if near.sum() < 50:
+        row["S2"] = f"invalid: {int(near.sum())} robot pts within 25 cm of the {a.role}"; rows.append(row); print(json.dumps(row)); continue
     h = Pr @ n + dpl; low = np.percentile(h, 2); sel = (h >= low - 0.005) & (h <= low + 0.03)
     # amendment: the base also sits low; keep the image-connected low cluster nearest the object
     lab_img = np.zeros((Hd, Wd), bool); lab_img[vv[sel], uu[sel]] = True
@@ -93,10 +100,10 @@ for sc in a.scenes:
                 "obj_minus_tips_along_side_cm": split(obj, tips), "obj_minus_fk_along_side_cm": split(obj, grip_c),
                 "tips_minus_fk_along_side_cm": split(tips, grip_c)})
     # overlay: robot mask (blue), fingertip pixels (red), object centroid (green), FK grip site (yellow)
-    img = cv2.imread(str(A / f"left_{k:03d}.png")) if (A / f"left_{k:03d}.png").exists() else cv2.imread(str(A / "left_000.png"))
+    img = cv2.imread(str(D / f"left_{k:03d}.png")) if (D / f"left_{k:03d}.png").exists() else cv2.imread(str(A / "left_000.png"))
     img = cv2.resize(img, (Wd, Hd)); img[vv, uu] = (0.5 * img[vv, uu] + [127, 0, 0]).astype(np.uint8); img[vv[sel], uu[sel]] = (0, 0, 255)
     for p, col in ((obj, (0, 255, 0)), (grip_c, (0, 255, 255)), (tips, (255, 0, 255))):
         cv2.circle(img, (int(p[0] / p[2] * fx + cx), int(p[1] / p[2] * fy + cy)), 5, col, 2)
     cv2.imwrite(str(a.out / f"{sc}.jpg"), cv2.resize(img, (2 * Wd, 2 * Hd)))
     rows.append(row); print(json.dumps(row))
-(a.out / "selfcheck.json").write_text(json.dumps(rows, indent=1))
+(a.out / f"selfcheck_{a.role}_{a.at}.json").write_text(json.dumps(rows, indent=1))

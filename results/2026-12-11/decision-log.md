@@ -106,6 +106,19 @@ gripper actually closed. A parallel gripper tolerates about 1–2 cm.
   - Small objects: stereo is right; a 1–2 cm robot-side offset remains.
   - Next: grade containers against the real fingertips at release, to find why carried cups land outside.
 
+### 2.8 Why do carried cups land outside? Release check: the container is right; the cup sits ~3 cm too far
+- **Rule** `fd6cfa9`. **Result:** recon-fixes.md, "Release check: result". The GPU was checked free before running.
+- **What it showed.**
+  - In no scene is the container misplaced relative to the real robot.
+  - AUTOLab 12:38: the real fingers held the cup 3.8 cm from its centre (rim grasp) and let go 4.0 cm from the
+    container's centre, so the real cup was centred over the container.
+  - In the sim, the cup starts 5–6 cm from where the fingers close. The fingers drag it about 3 cm inward, so it is
+    carried about 3 cm off from the real cup and lands outside the container.
+  - Cube and pen (GuptaLab 11:02, IRIS) fail earlier: they are never lifted.
+- **Decision.** The cup failures come from one remaining reconstruction error: the grasped cup sits about 3 cm too far
+  along the camera ray. This is the "2.5–3.1 cm unexplained" from §2.2. Fixing it is the next step. The container,
+  calibration and stereo lens are ruled out.
+
 ## 3. Literature: DROID calibration is known to be imperfect (verified Dec 11)
 Each claim below was checked against the source text on Dec 11. Quotes are verbatim.
 
