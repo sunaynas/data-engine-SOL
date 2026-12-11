@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# `mamba run` through our GPU lock + free-GPU check, for SimFoundry's run_auto_align.sh (which checks neither).
+# The runner's stdin precondition check (python -) uses no GPU and passes straight through. NOLOCK: calls made inside a locked step.
+REAL=~/miniforge3/bin/mamba
+if [[ $1 == run && -z ${B4_IN_LOCK:-} && "$*" != *" python - "* ]]; then
+  export B4_IN_LOCK=1; exec "$(dirname "$(realpath "$0")")/../gpu_locked.sh" "$B4_RUN/gpu_waits.log" nice -n 10 "$REAL" "$@"
+fi
+exec "$REAL" "$@"

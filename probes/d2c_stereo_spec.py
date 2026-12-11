@@ -161,6 +161,8 @@ def main():
                          "ICP redone after F7)")
     ap.add_argument("--fit-width", action="store_true", help="F13 (needs plane_rest_refit): scale the two local axes across the "
                     "table normal so the projected mesh is as wide as its frame-0 mask, then redo F8, F6, F5")
+    ap.add_argument("--split-thin", action="store_true", help="F16: a single-hull object > 3x longer than wide gets 4 collision "
+                    "slices along its long axis (one hull gives one contact at a time and sinks through the table)")
     ap.add_argument("--fit-pose", action="store_true", help="F15 (needs --fit-width): search resting face x 36 headings for the best "
                     "IoU of the projected mesh (convex outline) with the frame-0 mask; kept if it beats the F13 pose by > 0.02")
     ap.add_argument("--out", required=True, type=Path)
@@ -355,6 +357,21 @@ def main():
             c_base = c_base + np.array([0, 0, lift])
             o["init_pos"] = c_base.tolist()
             v = v + np.array([0, 0, lift])
+        if args.split_thin and len(o["hulls"]) == 1:  # F16 (shape only; mass, inertia and looks unchanged)
+            h0 = o["hulls"][0]; hm = trimesh.load(h0["file"], force="mesh").convex_hull; sv = np.asarray(h0["scale"], dtype=float)
+            Vh = hm.vertices * sv; axes = np.linalg.svd(Vh - Vh.mean(0), full_matrices=False)[2]; ext = np.ptp(Vh @ axes.T, axis=0); order = np.argsort(-ext)
+            if ext[order[0]] > 3 * ext[order[1]]:
+                ax = axes[order[0]]; lo = (Vh @ ax).min(); L = ext[order[0]] / 4; hs = trimesh.Trimesh(Vh, hm.faces, process=True).convex_hull; o["hulls"] = []
+                for q4 in range(4):
+                    a0, a1 = lo + q4 * L, lo + (q4 + 1) * L
+                    t = hs.vertices @ ax; pc = [hs.vertices[(t >= a0) & (t <= a1)]]  # vertices inside + edge/plane crossings
+                    for i0, i1 in hs.edges_unique:
+                        for ap in (a0, a1):
+                            if (t[i0] - ap) * (t[i1] - ap) < 0:
+                                pc.append((hs.vertices[i0] + (ap - t[i0]) / (t[i1] - t[i0]) * (hs.vertices[i1] - hs.vertices[i0]))[None])
+                    cut = trimesh.convex.convex_hull(np.vstack(pc))
+                    fp = (args.out / f"{body}_slice{q4}.stl").resolve(); cut.export(fp); o["hulls"].append({**h0, "file": str(fp), "scale": [1.0, 1.0, 1.0]})
+                f6["f16_slices"] = 4; f6["f16_length_over_width"] = round(float(ext[order[0]] / ext[order[1]]), 2)
         fit["objects"][body] = {
             "label": o["label"], "mask": objmap[body], "n_stereo_pts": int(len(P)), "n_mesh_pts_facing": int(len(M)),
             "scale_total": round(s_total, 4), "scale_init_depth_ratio": round(s0, 4), "scale_icp": round(s, 4),

@@ -23,8 +23,13 @@ are quoted verbatim from sources checked on Dec 11 (§3). Nothing here was pushe
 | condition | what it adds | plain / assist (8 episodes) | median grip-site-to-object at grasp |
 |---|---|---|---|
 | c8 | F1, stereo depth scale | 0 / 0 | 6.6 cm |
-| c11 (**best**) | + F4–F8 scene assembly (tilted table, objects rest on a face, refit, height scale) | 0 / **1** | 4.9 cm |
+| c11 | + F4–F8 scene assembly (tilted table, objects rest on a face, refit, height scale) | 0 / **1** | 4.9 cm |
 | c12 | c11 + F9 frame-0 silhouette calibration | 0 / 0 | worse in every scene |
+| c13 | c11 + F10 several contact points per object | 0 / 1 | – |
+| c14 | c13 + F11 recorded gripper closing | 0 / 0 | – |
+| c15 | c13 + F13 object width from the mask | 0 / 1 | – |
+| c16 | c15 + F15 resting face and heading from the mask | **1 / 2** | – |
+| c17 (**best**) | c16 + F16 thin objects get 4 collision slices | **1 / 2** | – |
 
 The remaining problem is placement. At grasp time, the reconstructed objects sit 3.89 cm rms (horizontal) from where the real
 gripper actually closed. A parallel gripper tolerates about 1–2 cm.
@@ -93,12 +98,15 @@ gripper actually closed. A parallel gripper tolerates about 1–2 cm.
 - **Why tried.** §2.5 put the error in the raw stereo points. The cheap remaining candidates were the wrong lens, a
   stereo shift, or the calibration. The decisive test locates the real gripper in the camera's own 3D at the grasp
   frame, with no calibration involved.
-- **Rule** `a796634` plus two amendments recorded before valid numbers (the base was picked up instead of the fingers).
+- **Rule** `a796634` plus two amendments (the base was picked up instead of the fingers). Amendment 2 came **after** one valid number was seen
+  (IRIS −0.7 cm; +0.6 after it).
   **Result:** recon-fixes.md, "Stereo self-consistency check: result".
 - **What it showed.**
   - The lens is right in all 5 scenes.
   - Against the real fingertips, the mean sideways error is −1.8 cm, against −1.9 cm with the calibrated robot. So by
     the rule, the calibration is **not** the cause.
+  - **Corrected Dec 11:** that verdict holds only for the cups. The mean hid that for the cube and pen the replayed robot
+    itself is 0.9 and 2.5 cm sideways of the real fingers (see 2.9).
   - Per scene, cube and pen sit within 0.7 cm of the real fingers. The cups are 3.3–3.8 cm off because the real robot
     grasps the **rim**, one radius from the centre.
 - **Decision.**
@@ -107,6 +115,8 @@ gripper actually closed. A parallel gripper tolerates about 1–2 cm.
   - Next: grade containers against the real fingertips at release, to find why carried cups land outside.
 
 ### 2.8 Why do carried cups land outside? Release check: the container is right; the cup sits ~3 cm too far
+- **Corrected Dec 11: the "3 cm too far" part is wrong.** It compared positions at the close *command*, while the arm still moves 3-4 cm before
+  the real gripper closes. The container result stands. The cause was the mesh shape (2.9).
 - **Rule** `fd6cfa9`. **Result:** recon-fixes.md, "Release check: result". The GPU was checked free before running.
 - **What it showed.**
   - In no scene is the container misplaced relative to the real robot.
@@ -118,6 +128,15 @@ gripper actually closed. A parallel gripper tolerates about 1–2 cm.
 - **Decision.** The cup failures come from one remaining reconstruction error: the grasped cup sits about 3 cm too far
   along the camera ray. This is the "2.5–3.1 cm unexplained" from §2.2. Fixing it is the next step. The container,
   calibration and stereo lens are ruled out.
+
+### 2.9 The meshes were too narrow, and some were upside down: F13, F15 (first plain success)
+- **Why tried.** The same orange cup was rebuilt 4.9 cm wide in one episode and 6.7 cm in another. Rule `63f7d24` (measure M1 first).
+- **Evidence.** Mask width / mesh width was 1.12-1.52 on all 10 cups and cubes; two cups stood upside down (overlays, by eye). The fixes use
+  frame 0 only. Mask IoU of the cubes went from 0.61-0.71 to 0.94-0.95.
+- **Result.** c16/c17: 1 of 8 plain, 2 of 8 assist (c11: 0 and 1). The plain success holds in 4 of 8 runs with the cup moved 0.5 cm.
+- **Also tried.** F10 (cubes crept on one contact point; kept, physics was wrong without it). F11 (recorded gripper closing; dropped, it lost a success).
+  O1 (oracle calibration from demo frames; invalid, it failed its own check, so no replay was run with it).
+- **Still open.** In 4 scenes the object is 2-4 cm from where the jaws close. Calibration vs placement is not separated there.
 
 ## 3. Literature: DROID calibration is known to be imperfect (verified Dec 11)
 Each claim below was checked against the source text on Dec 11. Quotes are verbatim.
@@ -144,7 +163,7 @@ came from a search-result snippet, not the paper. It was removed from [recon-fix
 
 ## 4. Open: what changes next (not yet decided)
 Candidates, in the order they could be justified:
-1. **Check the stereo pipeline for a sideways bias.** This is the one candidate not yet tested. Possible causes:
+1. *(Done Dec 11, see 2.7.)* **Check the stereo pipeline for a sideways bias.** Possible causes:
    - left/right lens mix-up or rectification;
    - the depth reference frame not being the left lens;
    - an offset in the depth-to-mask resampling.
@@ -155,6 +174,6 @@ Candidates, in the order they could be justified:
    so it may not fix the offset at the table.
 3. **Calibrate from frames where the gripper is near the table.** This would be more accurate, but it uses the demo,
    so it would only be reported as a separate "oracle calibration" condition, labelled as such.
-4. **Present c11 as is**, with §3 as context.
+4. **Present c17 as is**, with §3 as context.
 
 When one is chosen, add a section here: what was chosen, why, the rule commit and the result.

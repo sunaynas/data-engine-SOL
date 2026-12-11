@@ -8,7 +8,12 @@ Status: **complete** (started 2026-12-08 22:07, finished 2026-12-09 08:40). Ever
 
 ## Summary (one page)
 
-**What breaks the DROID replay: depth.** Not calibration (at PennPAL), and not friction.
+**Update, Dec 11 (replaces the "0 of 8" headline): DROID replay now 1 of 8 plain, 2 of 8 with assist**, from the video only (c17, `recon-fixes.md`).
+The plain success (AUTOLab 12:38, cup onto cup) holds in 4 of 8 runs when the cup is moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
+What unlocked it: our object meshes were 1.1-1.5x too narrow and two cups were upside down; both are now fitted to the frame-0 mask. What is left: in 4 scenes
+the object is 2-4 cm from where the jaws close (object placement or camera calibration, not separated).
+
+**What broke the A5 replays first (Dec 9): depth.** Not calibration (at PennPAL), and not friction.
 
 **A5, 8 DROID episodes, 6 conditions, §4b gripper, plain / with assist:**
 
@@ -38,7 +43,7 @@ with `statistics.median`; no per-episode value or success count changes.
   week 3 of 7). **RAIL's whole arm is 5.5 cm off in the image** (FR3 vs Panda, or calibration; not separated). Arm
   alignment was not measured on the other 7 A5 episodes.
 - **Friction (A3, A4):** not the limit. Every μ from 0.5 to 1.5 works in the demo-calibrated PennPAL scene. Qwen's
-  friction and mass change no A5 outcome (0 of 24 → 0 of 24), and its answer for the same tape depends on the crop
+  friction and mass change no A5 outcome (0 of 24 → 0 of 24; PennPAL demo-calibrated went 3 of 3 → 2 of 3), and its answer for the same tape depends on the crop
   (rubber μ 1.2 vs plastic μ 0.5).
 
 **Closest to showable (all need the assist or the demo):** PennPAL demo-calibrated (Dec 4 scene, with the A1 fix):

@@ -683,3 +683,13 @@ is what stops GuptaLab and IRIS. That stays a hypothesis (2 scenes, post hoc).
   (each slice's convex hull; mass and look unchanged). **c17 = c16 + F16.** Applies to the 2 pens only; all 8 in the denominator.
 - **Robustness of c16's successes (and c17's, if new).** Replay each success with the moved object shifted by 0.5 cm in 8 horizontal directions. Reported as k of 8 next to the
   success. A success with k < 4 is called fragile.
+
+## F16 and robustness result (Dec 11)
+- **F16 (`--split-thin`)** applies to the 2 pens only (length / width 6.9 and 7.7); the other 4 scenes are byte-identical to c16. Both pens now stay put in the
+  settle (ILIAD 0.02 cm, was falling through the table; IRIS 0.01 cm, was 0.3). **c17: plain 1 of 8, assist 2 of 8**, same as c16. Neither pen is touched.
+- **Robustness (`probes/f_robust.sh`, object shifted 0.5 cm in 8 directions):** AUTOLab 12:38 plain **4 of 8**; GuptaLab 10:59 assist 5 of 8;
+  AUTOLab 12:46 assist **2 of 8 (fragile by the rule)**.
+- **The plain success, by eye** (`runs/fix/video_c16_AUTOLab1238/replay_real_vs_sim.mp4`): picked up, carried and released over the orange cup like the real one, but it
+  ends tipped on its side on top of the orange cup, not nested in it. It counts by the fixed rule (centre over the container, at most 5 cm above it).
+- **What is left (c17, object start minus jaws when the real gripper has closed, cm, along ray / sideways):** GuptaLab 10:59 1.8 / −1.7, 11:02 −0.1 / −2.2,
+  IRIS −1.1 / −3.9, ILIAD −4.3 / −1.3; AUTOLab 12:46 0.8 / −0.1 (aligned, but the plain grip slips). Not separated: robot-to-camera calibration vs object placement.
