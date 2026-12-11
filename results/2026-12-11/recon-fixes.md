@@ -522,3 +522,20 @@ there (§ direct calibration check).
    this can be checked. The remaining 1–2 cm there is on the robot side.
 3. So the cups fail for another reason than placement: the AUTOLab 12:38 cup is lifted and then released 7 cm outside the
    container. Next: grade the containers against the real fingertips at release in the same way.
+
+## Release check: rule (fixed Dec 11, before running anything for it)
+**Question:** carried objects land outside the container. Is the container misplaced, or did the real robot release
+off-centre over it? Diagnostic only. 5 intact scenes, c11 by-eye.
+Release step = first step after the grasp with commanded gripper < 0.5 (as before).
+- **R1 (camera frame, no calibration):** stereo depth (d2a, same settings) and SAM 3 robot mask (`f_robot_masks.py`,
+  same prompts) at the release step (GPU, after checking it is free). Real fingertips = the same amended S2 procedure,
+  centred on the container's frame-0 stereo centroid instead of the object's. Report container centroid − fingertips
+  and container centroid − FK grip site (along ray / sideways, cm). Valid only if ≥ 50 fingertip points and the
+  overlay shows them on the fingers, not on the held object (by eye, recorded).
+  - **Container placed right, real release off-centre** if |container − fingertips| horizontal ≥ 2 cm in a scene. The
+    real robot then let go away from the container centre, so a sim drop away from the centre is expected.
+  - **Container misplaced relative to the real robot** if |container − fingertips| < 2 cm but |container − FK| ≥ 2 cm.
+  - Otherwise: the release point is near the centre by both measures, and the landing error comes from the carry or the drop.
+- **R2 (sim only, read existing c11 weld replays):** at the release step, the sim object COM relative to the sim grip
+  site, compared with the same at the grasp step (does the object shift in the grip during the carry?). Also the final
+  object position relative to the container box. Report only.
