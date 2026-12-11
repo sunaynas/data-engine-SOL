@@ -49,7 +49,7 @@ carried with assist, released beside the target cube.
 **The other items in one line each:** B1: stages 6 (FLUX) and 7 (Hunyuan) change object shapes run to run, stage
 8's seed does not, but stage 8 is not repeatable at a fixed seed. B2: VLM-chosen colliders: no consistent gain on
 EPIC 1096 (IoU −0.04 / +0.09 / +0.05); on PennPAL it picked the ring correctly. B3: collider-based overlap took the
-deepest start overlap from 53 to 1.8 mm. B4: blocked (> 2 GB model, Isaac Sim EULA). B5: Restormer barely sharpens this frame (+6 %); the sharpest nearby frame builds more objects (7 vs 3) but 4 of 7 move in the settle; one run each. C: no hand-pose
+deepest start overlap from 53 to 1.8 mm. B4: not run; being set up since Dec 11 (Isaac Sim was never the blocker, see §B4). B5: Restormer barely sharpens this frame (+6 %); the sharpest nearby frame builds more objects (7 vs 3) but 4 of 7 move in the settle; one run each. C: no hand-pose
 model installable this week (MANO license).
 
 ## Status
@@ -64,7 +64,7 @@ model installable this week (MANO license).
 | B1 | Seed spread by stage | **Done** (8 variants, 5 objects each) | Stages 6 and 7 change the shapes (box size changes 4–5 of 5 objects by 3–59 %); stage 8's seed does not (0 of 5), but stage 8 is not repeatable at the same seed (strainer 126° / 9 cm on the repeat). Also found: stage 7 was never seeded; stage 8's seed reached only the first object | §B1 |
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
-| B4 | SimFoundry background stage | **blocked** | Code is in our checkout, but needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14 output (Isaac Sim EULA) | §B4 |
+| B4 | SimFoundry background stage | **not run, setup in progress** (Dec 11) | Download limit lifted Dec 11; models and envs installing. Step 1 (object masks) works with local Qwen instead of paid Gemini. No background reconstructed yet | §B4 |
 | B5 | Motion blur | **done** (3 variants, one run each); RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
@@ -558,7 +558,22 @@ Figure `figures/b5_variants.jpg` (per variant: input frame | stage-5 detections,
 input). Data `data/b5/<variant>/`. GPU per variant (whole-card peaks, no other user): stage 5 435–834 s (20.9 GB),
 stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64–103 s (5.8 GB); wall 06:17–08:23 for all three.
 
-## B4. SimFoundry's background reconstruction: **blocked**
+## B4. SimFoundry's background reconstruction: **not run, setup in progress**
+
+**Update and correction, Dec 11 (the text below this block is from Dec 9):**
+- **Correction: Isaac Sim was never the blocker.** Isaac Sim 5.1.0, OmniGibson 3.8.0 and the robot assets have been in the
+  `simfoundry` env since Oct 22, and `clip_A_task` already has stage-14 output. The Dec 9 entry did not check the env.
+- **The download limit is lifted** (Dec 11). Downloading: CogVideoX-Fun-V1.5-5b-InP (21.1 GB) and the VOID weights (22.3 GB).
+  Installing: `void`, `nerfstudio_simfoundry` and `3dgrut` envs.
+- **No paid API.** Step 1 asked for `gemini-3-pro-image`, which the local-Qwen switch never catches. It now uses Qwen3-VL-8B
+  (SimFoundry local commit `8e83379`). The long Gemini prompt gives an empty list with Qwen, so it uses the short fixed
+  prompt of `probes/g_object_list.py`, unchanged.
+- **Step 1 test** (15 frames of `clip_A_task` at 672x384, keyframe 7 chosen by eye because it shows the counter; GPU 91 s, peak 6.3 GB): Qwen named 3 objects;
+  SAM 3 segmented 2 (stacked bowls, green coaster) and missed the electric kettle. Qwen did not list the toaster.
+- **Limits already known:** the prompt excludes people, so the arm would not be removed without an added hand/arm mask. Every
+  object SAM 3 misses stays in the background.
+- **Still needed for a result:** the main reconstruction in splat-prep mode (400 frames), then VOID, depth, splat training.
+
 
 The code **is in our checkout**: `scripts/pipeline/A_reconstruction/stages/auto_bg_reconstruction/` (7 steps: quad
 masks → VOID inpainting ×2 → DA3 on the cleaned frames → seed PLY → depth-supervised splat (`splatfacto-big`,
@@ -825,7 +840,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 - Not run: hand detection per frame and the derived grasp on EPIC 1096.
 
 ## Not run / Blocked
-- **B4 background stage: blocked.** Needs a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14
+- **B4 background stage: not run** (setup started Dec 11; see the correction in §B4). On Dec 9 it was listed as needing a 5-billion-parameter inpainting model (> 2 GB) and OmniGibson stage-14
   output (Isaac Sim EULA).
 - **RealVDeblur: blocked.** Needs the Wan2.1-T2V-1.3B base model (5.68 GB + 11.36 GB text encoder).
 - **Hand pose (C): blocked.** HaMeR / WiLoR need MANO (registration + license). Hand detection and the derived grasp

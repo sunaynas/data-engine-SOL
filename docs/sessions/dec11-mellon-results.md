@@ -58,4 +58,4 @@ estimated.
 ## What blocks the next session
 - **Monocular depth scale on EPIC** (no robot for reference); this is the main blocker for EPIC grounding.
 - Snap free scale (cap or mask-extent scale), and body mapping by label → both need a fix before another DROID batch.
-- Hand pose: MANO license (HaMeR / WiLoR). B4: > 2 GB model and Isaac Sim EULA. RealVDeblur: > 2 GB base model.
+- Hand pose: MANO license (HaMeR / WiLoR). B4: > 2 GB model (lifted Dec 11, setup in progress; Isaac Sim was already installed, so it was not a blocker). RealVDeblur: > 2 GB base model.
