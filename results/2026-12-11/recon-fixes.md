@@ -450,3 +450,25 @@ as a fix.**
 
 **c11 stays the best condition.** The `--cam2base-json` option is kept, off by default; the default reproduces c11 exactly
 (checked on GuptaLab 10:59).
+
+## Stereo self-consistency check: rule (fixed Dec 11, before code or results)
+**Question:** the sideways error is already in the raw stereo object points (§ above). Is the stereo itself shifted, or
+is it the link from camera to robot (calibration / robot model) that makes the stereo objects disagree with the robot's
+recorded grip site? Diagnostic only: no scene rebuilt, no replay rerun. 5 intact scenes, CPU, existing files only.
+- **S1 lens identity.** Compare KarlP cam2base with DROID's own `<serial>_left` and `_right` extrinsics (trajectory.h5, step 0).
+  Bug if KarlP is closer to the right lens (we build from the left image).
+- **S2 calibration-free grasp check (decisive).** All in the left camera frame, no cam2base and no robot model:
+  real gripper = SAM 3 robot mask at the grasp step (`runs/fix/robot_masks`, already computed), back-projected with the
+  grasp-step stereo depth; its fingertips = robot points within 3 cm of its lowest point above the frame-0 table plane
+  (RANSAC on the table mask; lowest = 2nd percentile of height). Object = eroded object-mask stereo points at frame 0
+  (same as the raw-centroid check). Error = object centroid − fingertip centroid, in the table plane, split along the
+  camera ray / sideways (same sign convention as before). Reported beside the same split with the FK grip site
+  (mapped into the camera through KarlP) in place of the fingertips. A scene counts only if ≥ 50 fingertip points and
+  the overlay shows them on the gripper (by eye, recorded).
+  - **Stereo is self-consistent (bias is on the robot side)** if, over the counted scenes, |mean sideways| ≤ 0.7 cm
+    with the stereo fingertips while the FK version keeps its bias (|mean| ≥ 1.2 cm).
+  - **Stereo object position is off from the real gripper in the camera's own view** if the fingertip version's mean
+    is within 0.7 cm of the FK version's mean. The cause then lies in the object centroid (visible-side bias) or an off-centre real grasp, not
+    calibration.
+  - Otherwise inconclusive.
+- **S3 depth scale (context, along the ray).** Report the existing d2b robot-vs-stereo depth ratios (`stereo_check.json`).
