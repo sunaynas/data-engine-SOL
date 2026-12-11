@@ -602,3 +602,38 @@ opening (`--grip recorded`). The arm already replays recorded joint positions, s
 robot state, not scene information: no object is placed, scaled or moved with it.
 **Conditions (scenes = c11, unchanged):** c13 = c11 + F10; c14 = c11 + F10 + F11. Both maps, plain and assist, all 8 episodes in
 the denominator. Success = the A5 rule, unchanged. Defaults must reproduce c11 exactly. Both conditions are reported whatever they give.
+
+## F10/F11 result (Dec 11): the drift is fixed, the replays are not
+`probes/f_c13.sh`, `runs/fix-{eye,auto}/*/replay/c1{3,4}_stereo_refit-{none,weld}/`. Defaults reproduce c11 exactly (max
+difference 0.0 m, GuptaLab 10:59). Both maps give the same outcomes. CLVR and PennPAL have no c11 scene and count as failures.
+
+| condition | plain | assist |
+|---|---|---|
+| c11 | 0 of 8 | 1 of 8 (GuptaLab 10:59) |
+| c13 = + F10 multiccd | 0 of 8 | 1 of 8 (GuptaLab 10:59) |
+| c14 = + F10 + F11 recorded closing | 0 of 8 | **0 of 8** (10:59 lost) |
+
+F10 does what it was meant to: the GuptaLab cubes now move ≤ 0.3 cm in the settle (container 2 cm before). It is kept because the
+physics was wrong without it, not because it raised the count. **F11 does not help** and lost the one assisted success. c13, not c14, is
+the base for what follows.
+
+**Re-reading of the stereo self-check.** Its rule used the mean over scenes, and gave "not calibration". That mean mixes two
+cases. For the cube and pen the object is ≤ 0.7 cm sideways from the real fingertips, but the fingertips are 0.9 and 2.5 cm
+sideways of the replayed grip site: there the replayed robot is off (calibration or robot model). The verdict holds only for the cups.
+This is a post-hoc reading of 2 scenes, so it is tested next rather than assumed.
+
+## Next: rules M1, M2, O1 (fixed Dec 11, before code or results)
+- **M1, object width (video only, read-only).** Project each c11 mesh (final pose) into the frame-0 left image. Compare with its
+  SAM 3 mask: width ratio r = mask width / projected width, where width = 5th-95th percentile of pixel columns. Reported for all
+  objects. If the median |r − 1| over the 4 AUTOLab cups is ≥ 0.10, the mesh width is a real fault and the fix is **F13**: scale the two local axes
+  across the table normal by r (clipped to 0.6-1.6), then redo F8, F6, F5. F13 is fair: frame 0 only.
+- **M2, table extent.** For every scene: is each object's footprint on the table box? If not, the fix is **F14**: extend the box (same
+  measured plane) to cover every object's footprint plus 5 cm. Fair: frame 0 only.
+- **O1, oracle calibration (NOT a method, a labelled diagnostic).** It uses demo frames, which §0 of the decision log forbids for a scene condition. It
+  answers one question: with a right camera-to-robot link, does our reconstruction replay? Refine KarlP's cam2base (|rot| ≤ 8°,
+  |t| ≤ 10 cm) on the robot only, at the grasp and release frames, inside a window of 15 cm (projected) around KarlP's grip site.
+  Cost per pixel of the union of rendered and real robot mask: 1 if only one has it, else min(|depth difference| / 5 cm, 1), real
+  depth = stereo. No object pixel or position enters. Check: |fingertips − FK| sideways must fall in the scenes where S2 is valid.
+  Reported only as "oracle calibration", never as our result.
+- **Conditions.** c15 = c13 + whichever of F13/F14 is triggered (fair). c15o = c15 with the O1 calibration (oracle). All 8 in the denominator,
+  plain and assist, success rule unchanged, reported whatever they give.

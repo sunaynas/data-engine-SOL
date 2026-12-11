@@ -220,7 +220,8 @@ def main():
     ap.add_argument("--object", required=True, help="body name of the moved object, e.g. o1")
     ap.add_argument("--container", required=True, help="body name of the container / target, e.g. o0")
     ap.add_argument("--grip", default="position", help='"position": ctrl = 0.8*cmd; "binary": full close while cmd > 0.5 '
-                    '(like a force-limited Robotiq that keeps squeezing once it meets the object)')
+                    '(like a force-limited Robotiq that keeps squeezing once it meets the object); "recorded" (F11, parallel '
+                    'jaw only): follow the recorded opening until the real gripper has closed, then squeeze')
     ap.add_argument("--assist", default="none", help='"none" or "weld": attach the object to the hand (kinematically) while '
                     'the gripper is commanded closed and both fingers touch it; released when the command opens')
     ap.add_argument("--scale", default="none", help='"none", "grasp" (calibrate from the recorded grasp), or a number')
@@ -244,6 +245,8 @@ def main():
     ap.add_argument("--object-friction", type=float, default=None, help="sliding friction of the moved object's geoms, "
                     "with geom priority 1 so it overrides the other geom's value in every contact (MuJoCo 3.3.1 takes the "
                     "max of the two otherwise; checked)")
+    ap.add_argument("--multiccd", action="store_true", help="F10: several contact points per convex pair (default: one, so "
+                    "mesh objects rock and creep on the table)")
     ap.add_argument("--no-video", action="store_true", help="skip rendering (faster sweeps)")
     ap.add_argument("--mount-roll", type=float, default=0.0, help="gripper mount roll about the hand z axis, deg (A1: 45 "
                     "= DROID's 2F-85 square to the flange; 0 = robosuite's Franka-hand mount, used before Dec 8)")
@@ -325,6 +328,8 @@ def main():
         mujoco.mj_setConst(m, mujoco.MjData(m))
     gripper["applied"] = {"kp": args.grip_kp, "force_limit_Nm": args.grip_force, "pad_friction": args.pad_friction,
                           "pad_condim": args.pad_condim, "noslip_iterations": args.noslip}
+    if args.multiccd:
+        m.opt.enableflags |= int(mujoco.mjtEnableBit.mjENBL_MULTICCD)
     d = mujoco.MjData(m)
     assist = {"mode": args.assist, "engaged_step": None, "released_step": None}
     gn = names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom)
@@ -399,6 +404,26 @@ def main():
     g_cmd = f["action/gripper_position"][:]
     ee_rec = f["observation/robot_state/cartesian_position"][:, :3]
     T = len(q)
+    rec = None
+    if args.grip == "recorded":
+        assert PJ, "--grip recorded needs --gripper parallel"
+        g_meas = np.clip(f["observation/robot_state/gripper_position"][:], 0, 1)
+        kc = int(np.argmax(g_cmd > 0.5))
+        kr = next((i for i in range(kc + 1, T) if g_cmd[i] <= 0.5), T)  # release command
+        ks = kc + int(np.argmax(g_meas[kc:kr] >= 0.98 * g_meas[kc:kr].max()))  # real gripper has closed
+        jq = [m.jnt_qposadr[j] for j, n in enumerate(jn) if n.endswith("_pj_joint")]
+        assert len(jq) == 2, jn
+        rec = {"close_command_step": kc, "real_closed_step": ks, "release_command_step": kr}
+
+    def recorded_ctrl(k, a):
+        """F11. qpos of each pad runs 0 (open) to PJ_OPEN_Y (closed), so the closed fraction is their mean / PJ_OPEN_Y."""
+        if ks <= k < kr:
+            return 1.0
+        want = g_meas[k] + a * (g_meas[min(k + 1, T - 1)] - g_meas[k])
+        have = float(np.mean(d.qpos[jq])) / PJ_OPEN_Y
+        if k >= kr:
+            return -1.0 if have > want else 0.0
+        return 1.0 if have < want else (-1.0 if have > want + 0.02 else 0.0)
     n_sub = int(round(1.0 / HZ / m.opt.timestep))
 
     reader = imageio.get_reader(args.episode_dir / "recordings/MP4" / f"{serial}.mp4", "ffmpeg")
@@ -454,7 +479,7 @@ def main():
             a = (s + 1) / n_sub
             set_arm(q[k] + a * (q[k + 1] - q[k]), qd)
             gk = float(np.clip(g_cmd[k], 0, 1))
-            d.ctrl[grip_act] = grip_ctrl(gk)
+            d.ctrl[grip_act] = recorded_ctrl(k, a) if rec else grip_ctrl(gk)
             mujoco.mj_step(m, d)
             update_assist(k, gk)
             f_side = finger_force(bo)
@@ -505,6 +530,7 @@ def main():
         "a3": {"shift_object_m": args.shift_object, "shift_scene_z_m": args.shift_scene_z,
                "object_friction": args.object_friction, "object_mass": args.object_mass,
                "object_mass_before": mass_before, "pad_object_contact_friction_used": pad_mu[0]},
+        "multiccd": bool(args.multiccd), "recorded_grip": rec,
         "recorded_ee_vs_sim_grip_site_mean_m": round(float(np.linalg.norm(site_base - ee_rec, axis=1).mean()), 4),
     }
     if frames:
