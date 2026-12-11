@@ -566,7 +566,7 @@ stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64�
 ## B4. SimFoundry's background reconstruction: **done, one clip, one run**
 
 **Result, Dec 11 (night).** Clip `clip_A_task`, 350 frames at 672x384, local Qwen, $0. Every step finished (`runs/b4/bg.log`, rc=0).
-Picture: [real clip (left) vs Isaac Sim from the same camera (right)](figs/b4_real_vs_isaac.jpg).
+Picture: [real clip (left) vs Isaac Sim from the same camera (right)](figures/b4_real_vs_isaac.jpg).
 
 | step | time |
 |---|---|
@@ -584,7 +584,7 @@ Picture: [real clip (left) vs Isaac Sim from the same camera (right)](figs/b4_re
   - At the sink, where the stack stood, the inpainting invented surfaces, and they differ between frames (a tilted white grid in frames 0 and 44,
     a dark flat panel in frame 88). What is really under the rack is never seen, so this area is not a reconstruction.
   - The cupboard door moves in the clip and the splat assumes a still scene: it is smeared in frame 222. One slipper also stays in the floor (frame 300).
-  - The spatula was not masked, so it floats in the background. The mug and oranges were removed from the background but are not objects in the scene.
+  - The spatula was not masked, so it floats in the background. The mug was removed from the background but is not an object in the scene; the bowl of oranges came back as a red blob.
   - The wok leaves the stack: 18.7 cm between the stage-12 and stage-14 poses. The strainer moves 6.7 cm.
 - **Not usable as-is for manipulation:** the background is a picture (`visual_only`), so a robot can't touch the counter or sink; the objects rest on a flat
   floor plane. No robot rollout was run in this scene.
