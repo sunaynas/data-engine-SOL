@@ -76,6 +76,21 @@ def icp_scale_translation(P, M, iters=30, trim=0.8, fix_scale=False):
     return s, t, float(np.sqrt(np.mean(np.minimum(dist, np.quantile(dist, trim)) ** 2)))
 
 
+def projected_width(mesh, v_cam, K_full, shape):
+    """5th-95th percentile pixel-column width of the mesh silhouette (same measure as probes/f_m1_width.py)."""
+    import cv2
+    fx, cx, fy, cy = K_full
+    P = np.stack([fx * v_cam[:, 0] / v_cam[:, 2] + cx, fy * v_cam[:, 1] / v_cam[:, 2] + cy], 1)
+    sil = np.zeros(shape, np.uint8)
+    for t in mesh.faces:
+        cv2.fillConvexPoly(sil, np.round(P[t]).astype(np.int32), 1)
+    return mask_width(sil)
+
+
+def mask_width(m):
+    return float(np.ptp(np.percentile(np.nonzero(m)[1], [5, 95])))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path, help="SimFoundry scene_spec.json (r1_build_mjcf.py)")
@@ -97,12 +112,16 @@ def main():
                          "(table box in the measured plane, objects rest on it, height along the normal from stereo); plane_rest: "
                          "also F7 (each object turned onto its nearest large convex-hull face); plane_rest_refit: also F8 (translation "
                          "ICP redone after F7)")
+    ap.add_argument("--fit-width", action="store_true", help="F13 (needs plane_rest_refit): scale the two local axes across the "
+                    "table normal so the projected mesh is as wide as its frame-0 mask, then redo F8, F6, F5")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     spec = json.loads(args.spec.read_text())
     st = json.loads((args.stereo / "stereo.json").read_text())
     meta = json.loads(next(args.episode_dir.glob("metadata_*.json")).read_text())
+    if args.fit_width and args.assembly != "plane_rest_refit":
+        raise SystemExit("--fit-width needs --assembly plane_rest_refit")
     c2b = cam2base_matrix(np.asarray(json.loads((args.karlp / "cam2base_extrinsics.json").read_text())[meta["uuid"]][st["serial"]]))
     if args.cam2base_json is not None:  # F9 (Dec 10)
         c2b = np.asarray(json.loads(args.cam2base_json.read_text())["c2b_new"], dtype=float)
@@ -191,7 +210,7 @@ def main():
         o["visual_scale"] = s_total
         for h in o["hulls"]:
             h["scale"] = (np.asarray(h["scale"]) * s_total).tolist()
-        f6 = {}
+        f6, w = {}, np.ones(3)  # w: F13 per-axis width factor
         if args.assembly.startswith("plane_rest"):
             # F7: turn the object about its centre onto the convex-hull face (area >= 10 % of the largest) nearest down
             hull = (mesh.copy().apply_scale(s_total)).convex_hull
@@ -218,16 +237,37 @@ def main():
                 f6["f8_shift_cm"] = round(100 * float(np.linalg.norm(t8)), 2)
                 f6["f8_shift_along_ray_cm"] = round(100 * float(t8 @ (Mc2[fac2].mean(0) / np.linalg.norm(Mc2[fac2].mean(0)))), 2)
                 f6["f8_icp_rms_m"] = round(rms8, 4)
+            if args.fit_width:  # F13
+                b2c = np.linalg.inv(c2b)
+                cosv = np.abs(R_base.T @ n); j = int(np.argmax(cosv)); ang_j = float(np.degrees(np.arccos(min(1.0, cosv[j]))))
+                cam = lambda X: (X @ R_base.T + c_base) @ b2c[:3, :3].T + b2c[:3, 3]
+                m_full = masks[objmap[body]]
+                ratio = mask_width(m_full) / projected_width(mesh, cam(mesh.vertices * s_total), st["K_full"], m_full.shape)
+                f6["f13_width_ratio"] = round(ratio, 4); f6["f13_applied"] = bool(ang_j <= 15)
+                if ang_j <= 15:  # otherwise "across the normal" has no matching mesh axes: skipped and recorded
+                    w = np.full(3, float(np.clip(ratio, 0.6, 1.6))); w[j] = 1.0
+                    c_base = c_base + (mesh.centroid * s_total * (1 - w)) @ R_base.T  # keep the centre while widening
+                    Mc3 = cam(pts * s_total * w); Nc3 = (nrm / w) @ R_base.T @ b2c[:3, :3].T
+                    _, t13, rms13 = icp_scale_translation(P, Mc3[np.einsum("ij,ij->i", Nc3, Mc3) < 0], fix_scale=True)
+                    c_base = c_base + c2b[:3, :3] @ t13
+                    o["init_pos"] = c_base.tolist()
+                    f6["f13_shift_cm"] = round(100 * float(np.linalg.norm(t13)), 2); f6["f13_icp_rms_m"] = round(rms13, 4)
+                    o["visual_scale"] = (s_total * w).tolist()
+                    for h in o["hulls"]:
+                        h["scale"] = (np.asarray(h["scale"]) * w).tolist()
+                    o["inertial_pos"] = (np.asarray(o["inertial_pos"]) * w).tolist()
+                    o["mass"] = o["mass"] * float(np.prod(w))
+                    o["diaginertia"] = (np.asarray(o["diaginertia"]) * float(np.prod(w)) * w.max() ** 2).tolist()  # approximate
         if args.assembly.startswith("plane"):
             # F6: height along the plane normal from stereo (95th percentile of the object's points above the plane),
             # by scaling the mesh along its local axis closest to the normal (if within 15 deg)
             hp = lambda X: (X - p_top) @ n
-            h_sim = float(np.ptp(hp((mesh.vertices * s_total) @ R_base.T + c_base)))
+            h_sim = float(np.ptp(hp((mesh.vertices * s_total * w) @ R_base.T + c_base)))
             h_st = float(np.quantile(hp(P @ c2b[:3, :3].T + c2b[:3, 3]), 0.95))
             cosv = np.abs(R_base.T @ n); j = int(np.argmax(cosv)); ang_j = float(np.degrees(np.arccos(min(1.0, cosv[j]))))
             fh = h_st / h_sim if ang_j <= 15 and h_sim > 0 else 1.0
             e = np.ones(3); e[j] = fh
-            o["visual_scale"] = (s_total * e).tolist()
+            o["visual_scale"] = (s_total * w * e).tolist()
             for h in o["hulls"]:
                 h["scale"] = (np.asarray(h["scale"]) * e).tolist()
             o["inertial_pos"] = (np.asarray(o["inertial_pos"]) * e).tolist()
@@ -236,7 +276,7 @@ def main():
             f6 = {**f6, "f6_height_sim_m": round(h_sim, 4), "f6_height_stereo_m": round(h_st, 4), "f6_axis": j,
                   "f6_axis_to_normal_deg": round(ang_j, 1), "f6_height_factor": round(fh, 4)}
             # F5: rest on the plane: move along the normal so the lowest point lies on it (down as well as up)
-            v = (mesh.vertices * s_total * e) @ R_base.T + c_base
+            v = (mesh.vertices * s_total * w * e) @ R_base.T + c_base
             gap = float(hp(v).min())
             lift = -gap
             c_base = c_base - n * gap

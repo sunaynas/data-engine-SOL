@@ -637,3 +637,24 @@ This is a post-hoc reading of 2 scenes, so it is tested next rather than assumed
   Reported only as "oracle calibration", never as our result.
 - **Conditions.** c15 = c13 + whichever of F13/F14 is triggered (fair). c15o = c15 with the O1 calibration (oracle). All 8 in the denominator,
   plain and assist, success rule unchanged, reported whatever they give.
+
+## M1/M2 and F13 result (Dec 11): our meshes were far too narrow
+`probes/f_m1_width.py`, `runs/fix/m1_width_stereo-{refit,width}.json`, overlays `runs/fix/m1_overlay_stereo-{refit,width}.jpg` (checked by eye).
+- **M1 triggers F13.** Mask width / mesh width in c11: AUTOLab cups 1.32, 1.45, 1.49, 1.12 (median |r−1| 0.39); GuptaLab cubes 1.46, 1.52,
+  1.46, 1.36; ILIAD cup 1.19, IRIS cup 1.12. Pens are a pose problem, not a width one. This matches F6's height factors of ~1.4 in the same objects: the
+  meshes were too small in all directions, and only the height had been corrected.
+- **M2 does not trigger** (every footprint is on the table box), so F14 is not built. ILIAD's marker falls for another reason.
+- **After F13** (`--fit-width`; off by default, c11 scene reproduced byte for byte): width ratio 1.00-1.06 on all 10 cups and cubes, and
+  mask IoU rises on all 10 (c11 0.54-0.84, now 0.61-0.94). F13 was skipped on both pens (no mesh axis within 15 deg of the normal).
+- **Seen in the overlays:** two cups stand **upside down** (AUTOLab 12:38 container, 12:46 object: wide end on the table).
+
+**c15 = c13 + F13: plain 0 of 8, assist 1 of 8** (both maps). Same count as c11, but closer: GuptaLab 11:02 with assist goes from never
+lifted to lifted 10.2 cm, landing 1.7 cm outside the container; AUTOLab 12:38 plain lands 3.1 cm outside (c11: 7).
+
+## F15 rule: resting face and heading from the frame-0 mask (fixed Dec 11, before code or results)
+F7 turns each object onto the *nearest* large hull face, so a mesh that arrives tilted can end up upside down, and heading is never
+checked. **F15:** try every distinct resting face (hull facets ≥ 10 % of the largest area, normals ≥ 10 deg apart) at 36 headings. For each, apply F13
+width, the F8 translation fit, F6 height and F5, and score by IoU between the projected mesh outline (convex hull, for speed) and the frame-0 mask.
+Take the best, but only if it beats the F13 pose by > 0.02. If no mesh axis is within 15 deg of the normal, the width factor is applied to all
+three axes and F6 is skipped. Fair: frame 0 only.
+**c16 = c15 + F15.** O1's labelled oracle calibration is applied on top of c16 as **c16o** (instead of c15o). All 8 in the denominator.
