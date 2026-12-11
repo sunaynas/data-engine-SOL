@@ -658,3 +658,28 @@ width, the F8 translation fit, F6 height and F5, and score by IoU between the pr
 Take the best, but only if it beats the F13 pose by > 0.02. If no mesh axis is within 15 deg of the normal, the width factor is applied to all
 three axes and F6 is skipped. Fair: frame 0 only.
 **c16 = c15 + F15.** O1's labelled oracle calibration is applied on top of c16 as **c16o** (instead of c15o). All 8 in the denominator.
+
+## F15 result (Dec 11): first plain success
+`--fit-width --fit-pose`, scenes `runs/fix-{eye,auto}/*/stereo-pose/`, overlays `runs/fix/m1_overlay_stereo-pose.jpg` (checked by eye).
+Applied to 9 of 12 objects (the other 3 gained ≤ 0.02). Both upside-down cups are turned upright; cube mask IoU 0.94-0.95 (c11 0.61-0.71);
+pens 0.68-0.70 (c11 0.32-0.38). AUTOLab 12:38's container still projects ~7 px low (IoU 0.74).
+
+| condition | plain | assist |
+|---|---|---|
+| c11 | 0 of 8 | 1 of 8 |
+| c15 (+ F10, F13) | 0 of 8 | 1 of 8 |
+| **c16 (+ F15)** | **1 of 8** (AUTOLab 12:38) | **2 of 8** (AUTOLab 12:46, GuptaLab 10:59) |
+
+Both maps agree. The 12:38 success is plain only: with assist the cup lands 2.8 cm outside. GuptaLab 11:02 went backwards (assist lifted it in c15, not in c16).
+
+## O1 result: the oracle calibration is invalid, c16o is not run
+`probes/f_calib_oracle.py`, `runs/fix/calib_oracle/`. Fit cost stays high (0.55-0.81 from 0.67-0.90), three rotations are 6.9-7.7 deg (limit 8), and one
+release frame has no robot pixels. Its own check fails: mean sideways |fingertips − FK| rises 1.7 → 2.3 cm. So it says nothing about whether calibration
+is what stops GuptaLab and IRIS. That stays a hypothesis (2 scenes, post hoc).
+
+## Rules: F16 and the robustness test (fixed Dec 11, before code or results)
+- **F16, thin objects sink.** ILIAD's marker gets one contact at a time, alternating between its ends, and sinks 1 cm into the table within 0.1 s, then
+  falls through. Fix: an object with a single collision hull whose longest extent is > 3x the second is cut into 4 equal slices along its long axis
+  (each slice's convex hull; mass and look unchanged). **c17 = c16 + F16.** Applies to the 2 pens only; all 8 in the denominator.
+- **Robustness of c16's successes (and c17's, if new).** Replay each success with the moved object shifted by 0.5 cm in 8 horizontal directions. Reported as k of 8 next to the
+  success. A success with k < 4 is called fragile.

@@ -91,6 +91,53 @@ def mask_width(m):
     return float(np.ptp(np.percentile(np.nonzero(m)[1], [5, 95])))
 
 
+def hull_iou(v_cam, K_full, mask):
+    import cv2
+    fx, cx, fy, cy = K_full
+    P = np.stack([fx * v_cam[:, 0] / v_cam[:, 2] + cx, fy * v_cam[:, 1] / v_cam[:, 2] + cy], 1)
+    h = cv2.convexHull(np.round(P).astype(np.int32)); sil = np.zeros(mask.shape, np.uint8); cv2.fillConvexPoly(sil, h, 1)
+    sil = sil > 0
+    return float((sil & mask).sum() / max(1, (sil | mask).sum())), float(np.ptp(np.percentile(np.nonzero(sil)[1], [5, 95]))) if sil.any() else 0.0
+
+
+def pose_search(mesh, pts, nrm, s_total, R0, c0, P, K_full, mask, c2b, n, p_top, iters=30):
+    """F15. Returns (best dict, F13-pose dict); each has iou, R, c (origin, base frame), k (per-axis factor on s_total), heading, face."""
+    b2c = np.linalg.inv(c2b); cam = lambda X: X @ b2c[:3, :3].T + b2c[:3, 3]
+    Pb = P @ c2b[:3, :3].T + c2b[:3, 3]; h_st = float(np.quantile((Pb - p_top) @ n, 0.95))
+    sub = np.random.default_rng(0).choice(len(pts), 3000, replace=False); pts, nrm = pts[sub], nrm[sub]
+    V = np.asarray(mesh.convex_hull.vertices); cen = mesh.centroid; hull = mesh.copy().apply_scale(s_total).convex_hull
+    areas = np.array([hull.area_faces[f].sum() for f in hull.facets]); faces = []
+    for k in np.argsort(-areas):
+        if areas[k] >= 0.1 * areas.max() and all(hull.facets_normal[k] @ f < np.cos(np.radians(10)) for f in faces):
+            faces.append(hull.facets_normal[k])
+    centre0 = R0 @ (cen * s_total) + c0
+
+    def evaluate(Rb):
+        cosv = np.abs(Rb.T @ n); j = int(np.argmax(cosv)); ok = np.degrees(np.arccos(min(1.0, cosv[j]))) <= 15
+        c = centre0 - Rb @ (cen * s_total); k = np.ones(3)
+        _, wp = hull_iou(cam(V * s_total @ Rb.T + c), K_full, mask)
+        f = float(np.clip(mask_width(mask) / max(wp, 1e-6), 0.6, 1.6)); k[:] = f
+        if ok:
+            k[j] = 1.0
+        c = centre0 - Rb @ (cen * s_total * k)
+        Mc = cam(pts * s_total * k @ Rb.T + c); Nc = (nrm / k) @ Rb.T @ b2c[:3, :3].T
+        fac = np.einsum("ij,ij->i", Nc, Mc) < 0
+        _, t, _ = icp_scale_translation(P, Mc[fac], iters=iters, fix_scale=True); c = c + c2b[:3, :3] @ t
+        if ok:
+            k[j] = h_st / float(np.ptp(V * s_total * k @ Rb.T @ n))
+        c = c - n * float(((V * s_total * k @ Rb.T + c - p_top) @ n).min())
+        return {"iou": hull_iou(cam(V * s_total * k @ Rb.T + c), K_full, mask)[0], "R": Rb, "c": c, "k": k, "axis_ok": bool(ok)}
+
+    base = evaluate(R0); best = base
+    for fi, fn in enumerate(faces):
+        Rf = rot_between(R0 @ fn, -n) @ R0
+        for h in range(36):
+            e = evaluate(R.from_rotvec(n * np.radians(10 * h)).as_matrix() @ Rf)
+            if e["iou"] > best["iou"]:
+                best = {**e, "face": fi, "heading_deg": 10 * h}
+    return best, base, len(faces)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, type=Path, help="SimFoundry scene_spec.json (r1_build_mjcf.py)")
@@ -114,6 +161,8 @@ def main():
                          "ICP redone after F7)")
     ap.add_argument("--fit-width", action="store_true", help="F13 (needs plane_rest_refit): scale the two local axes across the "
                     "table normal so the projected mesh is as wide as its frame-0 mask, then redo F8, F6, F5")
+    ap.add_argument("--fit-pose", action="store_true", help="F15 (needs --fit-width): search resting face x 36 headings for the best "
+                    "IoU of the projected mesh (convex outline) with the frame-0 mask; kept if it beats the F13 pose by > 0.02")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -122,6 +171,8 @@ def main():
     meta = json.loads(next(args.episode_dir.glob("metadata_*.json")).read_text())
     if args.fit_width and args.assembly != "plane_rest_refit":
         raise SystemExit("--fit-width needs --assembly plane_rest_refit")
+    if args.fit_pose and not args.fit_width:
+        raise SystemExit("--fit-pose needs --fit-width")
     c2b = cam2base_matrix(np.asarray(json.loads((args.karlp / "cam2base_extrinsics.json").read_text())[meta["uuid"]][st["serial"]]))
     if args.cam2base_json is not None:  # F9 (Dec 10)
         c2b = np.asarray(json.loads(args.cam2base_json.read_text())["c2b_new"], dtype=float)
@@ -237,7 +288,20 @@ def main():
                 f6["f8_shift_cm"] = round(100 * float(np.linalg.norm(t8)), 2)
                 f6["f8_shift_along_ray_cm"] = round(100 * float(t8 @ (Mc2[fac2].mean(0) / np.linalg.norm(Mc2[fac2].mean(0)))), 2)
                 f6["f8_icp_rms_m"] = round(rms8, 4)
-            if args.fit_width:  # F13
+            if args.fit_pose:  # F15: choose the pose, then let F13/F8/F6/F5 below run on it unchanged
+                best, base, nf = pose_search(mesh, pts, nrm, s_total, R_base, c_base, P, st["K_full"], masks[objmap[body]], c2b, n, p_top)
+                f6["f15"] = {"n_faces": nf, "iou_f13_pose": round(base["iou"], 3), "iou_best": round(best["iou"], 3),
+                             "applied": bool(best["iou"] > base["iou"] + 0.02),
+                             "turn_deg": round(float(np.degrees(np.linalg.norm(R.from_matrix(best["R"] @ R_base.T).as_rotvec()))), 1)}
+                b = best if f6["f15"]["applied"] else base
+                R_base, c_base, w = b["R"], b["c"], b["k"]
+                f6["f15"].update({"factor": np.round(w, 3).tolist(), "axis_ok": b["axis_ok"]})
+                o["init_pos"] = c_base.tolist(); o["init_quat_wxyz"] = R_to_quat(R_base); o["visual_scale"] = (s_total * w).tolist()
+                for h in o["hulls"]:
+                    h["scale"] = (np.asarray(h["scale"]) * w).tolist()
+                o["inertial_pos"] = (np.asarray(o["inertial_pos"]) * w).tolist(); o["mass"] = o["mass"] * float(np.prod(w))
+                o["diaginertia"] = (np.asarray(o["diaginertia"]) * float(np.prod(w)) * w.max() ** 2).tolist()  # approximate
+            elif args.fit_width:  # F13
                 b2c = np.linalg.inv(c2b)
                 cosv = np.abs(R_base.T @ n); j = int(np.argmax(cosv)); ang_j = float(np.degrees(np.arccos(min(1.0, cosv[j]))))
                 cam = lambda X: (X @ R_base.T + c_base) @ b2c[:3, :3].T + b2c[:3, 3]
