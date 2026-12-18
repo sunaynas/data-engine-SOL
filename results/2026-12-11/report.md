@@ -931,7 +931,7 @@ them. The held-out views are unchanged (mean 0.543 vs 0.535). So the cost of the
 
 ## Not run / Blocked
 - **B4:** one clip, one run. Alignment judged by eye, no held-out views, no robot rollout in the scene.
-- **RealVDeblur: blocked.** Needs the Wan2.1-T2V-1.3B base model (5.68 GB + 11.36 GB text encoder).
+- **RealVDeblur:** ran Dec 18 (the 11.36 GB text encoder is not loaded; 6.4 GB). Scene variant: one run.
 - **Hand pose (C): blocked.** HaMeR / WiLoR need MANO (registration + license). Hand detection and the derived grasp
   on EPIC 1096: not run.
 - **A5 CLVR:** no scene (SimFoundry stage 3 "tilted floor" −0.19), so all its conditions count as not run.
