@@ -239,6 +239,8 @@ def main():
     # A3 (Dec 8): placement and friction sweeps
     ap.add_argument("--shift-object", default=None, help='"dx dy dz" world metres added to the moved object\'s start '
                     'position (after any --scale)')
+    ap.add_argument("--shift-container", default=None, help='"dx dy dz" world metres added to the container\'s start '
+                    'position (S-search stage 2, Dec 18; default off)')
     ap.add_argument("--shift-scene-z", type=float, default=0.0, help="raise the whole scene (supports and objects) by this "
                     "much relative to the robot (implemented by lowering the robot), metres")
     ap.add_argument("--object-mass", type=float, default=None, help="A4: mass of the moved object, kg (after scaling)")
@@ -278,6 +280,10 @@ def main():
         oi = int(args.object[1:])
         spec["objects"][oi]["init_pos"] = (np.asarray(spec["objects"][oi]["init_pos"]) +
                                            np.array([float(x) for x in args.shift_object.split()])).tolist()
+    if args.shift_container:
+        ci = int(args.container[1:])
+        spec["objects"][ci]["init_pos"] = (np.asarray(spec["objects"][ci]["init_pos"]) +
+                                           np.array([float(x) for x in args.shift_container.split()])).tolist()
     m, T_wb, xml = build(spec, c2b, intr["cameraMatrix"], intr["width"], intr["height"], gripper=args.gripper,
                          pj_force=args.pj_force, pj_friction=[float(x) for x in args.pj_friction.split()],
                          arm_gravcomp=args.arm_gravcomp, robot_dz=-args.shift_scene_z, mount_roll=args.mount_roll)
@@ -527,7 +533,7 @@ def main():
             "max_per_finger": round(float(max(max(a, b) for _, a, b in grip_log)), 1),
             "p95_per_finger": round(float(np.percentile([max(a, b) for _, a, b in grip_log], 95)), 1)},
         "object_max_speed_mps": round(vmax[0], 3),
-        "a3": {"shift_object_m": args.shift_object, "shift_scene_z_m": args.shift_scene_z,
+        "a3": {"shift_object_m": args.shift_object, "shift_container_m": args.shift_container, "shift_scene_z_m": args.shift_scene_z,
                "object_friction": args.object_friction, "object_mass": args.object_mass,
                "object_mass_before": mass_before, "pad_object_contact_friction_used": pad_mu[0]},
         "multiccd": bool(args.multiccd), "recorded_grip": rec,
