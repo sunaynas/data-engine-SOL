@@ -177,3 +177,26 @@ Candidates, in the order they could be justified:
 4. **Present c17 as is**, with §3 as context.
 
 When one is chosen, add a section here: what was chosen, why, the rule commit and the result.
+
+## 5. How others get replay to work (read Dec 18; HTML versions on arXiv, excerpts verbatim unless marked [summary])
+Context for §4. Asked: is our "object is off" diagnosis sure, and how have others fixed it?
+
+**Correction first.** On Dec 18 I told the user, in chat, that the cube and pen offset is "on the robot side, not the object". That
+overstates §2.7: it rests on 2 objects, read after the data were seen, and O1 failed its own check. The standing claim is still §2.9's:
+calibration vs placement is **not separated** in the 4 small-object episodes.
+
+| paper | DROID? | replay result | how placement is made to work |
+|---|---|---|---|
+| RoboSnap, [arXiv 2607.06699](https://arxiv.org/abs/2607.06699) §4.2 | yes, DROID extrinsics as-is ("we use the camera–robot extrinsics provided by DROID dataset for trajectory replay", §3.3) | 5/5 scenes ("succeeds if the gripper grasps the intended object" + moves it to the target); App. C 30 cases, 73.3–83.3 % [summary] | Image only: "object placement is determined by the recovered layout"; replay is a probe. Says ReBot instead "uses gripper poses extracted from real-world trajectories to determine object placement" |
+| WorldMirror, [arXiv 2610.31834](https://arxiv.org/abs/2610.31834) §4.4 | yes, "without any trajectory modification" | "100% on the evaluated demonstrations" vs 40 %; episode count and success rule not found | Camera pose refined by a render-to-image objective; objects fitted to masks; base from "the recorded camera-to-base extrinsics". Failure-driven re-reconstruction ("identifies the replay failure"); ablation on one task: without feedback refinement, final error 33.86 vs 2.34 cm |
+| Agentic Real2Sim, [arXiv 2607.19190](https://arxiv.org/abs/2607.19190) §III–IV | yes, 500 random episodes, all in the denominator | 48.4 % success, 5.6 % partial, 46.0 % failed; success = VLM judges score ≥ 8/10 vs real keyframes | **Searches object shifts in sim until the replayed grasp works** ("tests small shifts of the manipulated object and retains the placement that produces a successful grasp"); "optimizes the robot base pose against the robot mask" |
+| R2S-Eval, [arXiv 2609.03276](https://arxiv.org/abs/2609.03276) App. B | no (own humanoid) | 97.8 % over 3445 replays | Per-task offsets tuned by replaying a few trajectories; on failure, resample ±1 cm / any yaw, up to 8 tries. "Replay outcomes are sensitive to small initialization errors because slight pose deviations may alter contact timing." |
+| SceneRig, [arXiv 2610.28585](https://arxiv.org/abs/2610.28585) App. C.5 | no (own bimanual rig, ChArUco calibration) | 20/25 vs **SimFoundry 9/25**; 11/25 without its Move step | Bounded pose search on visual scores (mask/depth, DINOv2 yaw) plus physics checks; no replay retries |
+
+**What this means for us.**
+- Those reporting high DROID replay either (a) search object placement using the replay outcome (Agentic Real2Sim) or the robot's
+  trajectory (ReBot, per RoboSnap), i.e. the answer key we forbid in §0, or (b) give small or unspecified denominators (RoboSnap 5
+  scenes, WorldMirror count not found). Only RoboSnap states it uses DROID extrinsics as-is and no repair; 5/5 there is not comparable to our 8 at a 0.5 cm tolerance without its scenes.
+- Nobody reports a cm-level sensitivity study or measured object error against ground truth tied to replay success. R2S-Eval states the sensitivity in words.
+- Base/camera refinement against the robot mask (Agentic Real2Sim, WorldMirror) is what our F9 tried; F9 made placement worse (§2.6). The papers do not say which frames they fit, so it is not clear they avoid the same trap.
+- Not read verbatim: WorldMirror end of §4.5 and §5, Agentic Real2Sim end of §IV-E and §V, SceneRig middle (§4.3–§5.2, App. B).
