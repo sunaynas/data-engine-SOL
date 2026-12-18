@@ -43,7 +43,7 @@ between frames; the moving cupboard door smears; the pan falls 18.7 cm when phys
 - **A3/A4 friction:** not the limit (μ 0.5–1.5 all work); VLM friction and mass change no outcome.
 - **B1 seeds:** stages 6 and 7 change object shapes run to run; stage 8 is not repeatable at a fixed seed.
 - **B2/B3 colliders:** VLM-chosen colliders give no consistent gain; collider-based overlap cut the deepest start overlap from 53 to 1.8 mm.
-- **B5 blur:** Restormer sharpens the chosen frame by only 6 %.
+- **B5 blur:** RealVDeblur makes the chosen frame 3.1× sharper (Restormer: +6 %); whether that gives a better scene is pending.
 - **C hand pose:** blocked (MANO license for HaMeR / WiLoR).
 
 ### Starting point: the A5 baseline (Dec 8–9), before the fixes
@@ -105,7 +105,7 @@ model installable this week (MANO license).
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **done** (1 clip, 1 run) | 350-frame kitchen clip: background and 5 objects load together in Isaac Sim and line up with the video. Faults: inpainting invented surfaces at the sink, the moving cupboard door smears, the pan falls 18.7 cm off its stack in the settle. Background is visual only (no collision) | §B4 |
-| B5 | Motion blur | **done** (3 variants, one run each); RealVDeblur blocked (> 2 GB base model) | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
+| B5 | Motion blur | **done** (4 variants, one run each) | RealVDeblur (Dec 18): frame 3.1× sharper (Restormer +6 %); scene rows pending. | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
 ## A1. Is the robot where the video says? **done**
@@ -610,6 +610,13 @@ stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64�
   crops in the same box; then `b5_variant.sh realvdeblur459` (frame index 3 replaced) and the same table rows (1)–(5). One run.
 - **Reading, fixed now:** sharpness gain ≥ 2× → this model removes this blur (Restormer: +6 %). The scene rows are one run and B1 shows
   run-to-run spread, so they are reported, not judged.
+
+### B5 RealVDeblur: result, sharpness (Dec 18; `probes/b5_realvdeblur.sh`, `runs/b5/realvdeblur/`)
+Native size ran (1920×1072, 21 frames, one diffusion step, bf16; the void env, torch 2.7.1, no install). Attempts 1–2 never reached the model
+(my input-path bugs); attempt 3 ran.
+**Sharpness of frame 459: 37.6 → 116.5 (3.1×).** By the rule (≥ 2×), this model removes this blur; Restormer gave +6 %. By eye
+([figure](figures/b5_realvdeblur_crops.jpg), full frame and a crop): the plate rim, knife, spoon, bottle label and hob grate become sharp. It is a
+generative model, so fine detail may be invented; not checked against a sharp view of the same spot. The scene rows (1)–(5) run next (`clipB-realvdeblur459`).
 
 ## B4. SimFoundry's background reconstruction: **done, one clip, one run**
 
