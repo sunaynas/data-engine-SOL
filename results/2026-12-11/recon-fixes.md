@@ -713,3 +713,28 @@ error: both show up as "object in the wrong place relative to the robot".
 - **Reading, fixed now:** an episode that succeeds within ±4 cm → its failure is placement (source not separated). One that lifts but never
   succeeds after stage 2 → something besides placement (release, contact, shape). One that never lifts → not placement within ±4 cm
   (grip, shape, collisions, or an offset > 4 cm). The comparison of the found shift with the measured 2–4.5 cm offsets is an observation, not a test.
+
+## Answer-key placement search: result (Dec 18; `probes/f_shift_search.py` @ `8aa82ef`, `runs/fix/shift_search/`, CPU only, 567 replays, 0 errors)
+**Labelled diagnostic, not a result.** It uses the replay outcome to place objects. The c-series headline stays 1 of 8 plain.
+
+| episode | succeeds at zero shift (= c17) | grid points (of 81) that succeed / lift ≥ 5 cm | nearest success | replays with any pad contact / both fingers | max lift |
+|---|---|---|---|---|---|
+| AUTOLab 12:38 (cup) | yes | 32 / 49 | 0 cm | 73 / 54 | 12.2 cm |
+| AUTOLab 12:46 (cup) | no | 10 / 24 | 1 cm | 80 / 55 | 13.6 cm |
+| GuptaLab 11:02 (cube) | no | 0 / 1; stage 2 (container grid): 0 of 81 | – | 56 / 31 | 7.2 cm |
+| GuptaLab 10:59 (cube) | no | 0 / 0 | – | 65 / 28 | 0.9 cm |
+| ILIAD (marker) | no | 0 / 0 | – | 16 / 0 | 0.3 cm |
+| IRIS (pen) | no | 0 / 0 | – | 0 / 0 | 0.0 cm |
+| CLVR, PennPAL | no scene | – | – | – | – |
+
+**Headline (labelled): with answer-key placement within ±4 cm, 2 of 8 replay plain.**
+**Reading, by the rule fixed before the run:**
+- AUTOLab 12:46: its failure is placement (1 cm). Source (reconstruction or calibration) not separated.
+- **GuptaLab 10:59, ILIAD, IRIS: not placement within ±4 cm on the table.** The object is never lifted anywhere on the grid.
+- GuptaLab 11:02: lifts at one point only, and no container position then gives success.
+
+**This changes §2.9's "still open" item.** The 2–4.5 cm offset in the small-object episodes is not what stops them.
+Observations, not tested: IRIS's fingers touch the pen in none of 81 replays, and ILIAD's in 16 with never both fingers. That points at height
+(the fingers closing above a short object) or the object's shape or size, not at a sideways error. The search moves objects only within the table plane.
+GuptaLab 10:59 is gripped by both fingers in 28 replays but never lifted above 0.9 cm, so the grip itself fails.
+Next is to find out why, from these replays, before any fix. Nothing here goes into a scene condition.
