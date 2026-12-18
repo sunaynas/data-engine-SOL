@@ -21,6 +21,7 @@ in the denominator (2 have no usable scene and count as failures).
 | c16 | + resting face and heading from the mask (F15) | 1 | 2 |
 | **c17** | + thin-object colliders (F16) | **1** | **2** |
 
+- **Videos** of every c17 replay, real vs sim, success and failure: [videos/README.md](videos/README.md).
 - The plain success (AUTOLab 12:38, cup onto cup) holds in 4 of 8 runs with the cup moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
 - **What unlocked it:** the object meshes were 1.1–1.5× too narrow and two cups were upside down.
 - **What is left:** in 4 episodes the object is 2–4.5 cm from where the jaws close. Whether that is our object placement or DROID's
