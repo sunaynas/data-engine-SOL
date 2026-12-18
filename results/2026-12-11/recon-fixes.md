@@ -693,3 +693,23 @@ is what stops GuptaLab and IRIS. That stays a hypothesis (2 scenes, post hoc).
   ends tipped on its side on top of the orange cup, not nested in it. It counts by the fixed rule (centre over the container, at most 5 cm above it).
 - **What is left (c17, object start minus jaws when the real gripper has closed, cm, along ray / sideways):** GuptaLab 10:59 1.8 / −1.7, 11:02 −0.1 / −2.2,
   IRIS −1.1 / −3.9, ILIAD −4.3 / −1.3; AUTOLab 12:46 0.8 / −0.1 (aligned, but the plain grip slips). Not separated: robot-to-camera calibration vs object placement.
+
+## Answer-key placement search (S-search): rule (fixed Dec 18, before code or results)
+**Labelled diagnostic, not a method.** It places the object using the replay outcome, i.e. the demo as answer key (§0 of the
+decision log forbids that for a scene condition). Reported only as "answer-key placement", never in the c-series success count.
+Question: **if the objects were in the right place, would the c17 scenes replay?** It does not separate reconstruction from calibration
+error: both show up as "object in the wrong place relative to the robot".
+- **Scenes:** c17 (`stereo-thin`), by-eye map only (both maps gave the same c17 counts; halves the CPU). 6 episodes have a scene;
+  CLVR and PennPAL have none and count as failures. Denominator 8.
+- **Replay:** exactly the c17 plain settings (`f_cond.sh`: binary grip, multiccd, parallel jaw 40 N, gravcomp, mount roll 45, assist none),
+  plus `--shift-object "dx dy 0"` (world frame, metres).
+- **Stage 1, moved object:** grid dx, dy ∈ {−4, −3, …, +4} cm (81 replays per episode, the zero shift included as a check that it reproduces c17).
+- **Stage 2, container:** only for episodes where some stage-1 shift lifts the object ≥ 5 cm but none succeeds. Object fixed at the
+  lifting shift nearest zero; container shifted on the same grid. This needs a `--shift-container` option (added with the same semantics
+  as `--shift-object`; default off reproduces c17).
+- **Success:** the unchanged A5 rule (`success` in replay.json). Lift: `object_max_lift_m` ≥ 0.05.
+- **Reported per episode:** any success (yes/no); the successful shift nearest zero (vector and length); number of successful grid points
+  (a rough tolerance region); the same for lift. **Headline:** "with answer-key placement within ±4 cm, N of 8 replay plain".
+- **Reading, fixed now:** an episode that succeeds within ±4 cm → its failure is placement (source not separated). One that lifts but never
+  succeeds after stage 2 → something besides placement (release, contact, shape). One that never lifts → not placement within ±4 cm
+  (grip, shape, collisions, or an offset > 4 cm). The comparison of the found shift with the measured 2–4.5 cm offsets is an observation, not a test.
