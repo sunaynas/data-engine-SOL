@@ -77,6 +77,13 @@ generative model, so fine detail may be invented. Whether the sharper frame buil
 
 ![RealVDeblur before and after](figures/b5_realvdeblur_crops.jpg)
 
+**Scene built from the sharper frame (one run):** the object list grows from 7 to 8 names, and 12 objects reach the settled scene against 3 from the
+original frame. By eye (below: detected objects left, settled scene right; top original, bottom deblurred), the real gains are the second plate with
+its spoon and knife, and part of the oil bottle. But 4 of the 5 "lids" are the hob's burner caps counted as separate objects, the hob sits tilted
+off the counter, and 4 of 12 objects move more than 2 cm in the settle (original: 0 of 3). One run, and B1 shows identical inputs vary run to run.
+
+![Scene from the original vs the deblurred frame](figures/b5_realvdeblur_scene.jpg)
+
 ### 6. Mellon's other Dec 4 items, one line each
 - **A1 robot vs video:** the real 2F-85 gripper sits +45° from robosuite's mount (fixed; demo-calibrated PennPAL 7 of 7 forces, was 3 of 7). RAIL's arm is 5.5 cm off.
 - **A2 depth vs robot (7 episodes):** stereo 0.6–15.5 % too far (median 4.6 %); monocular 1.11–2.05× too far (median 1.61×), a different factor each episode.
@@ -172,7 +179,7 @@ model installable this week (MANO license).
 | B2 | VLM-chosen colliders | **done** | EPIC 1096, IoU after settle VLM − rule: −0.04 / +0.09 / +0.05 over 3 seeds (not consistent; trays up to 8 cm outside the mesh). PennPAL: VLM ring = CoACD (3 of 3 demo-calibrated); single hull 0 of 12, even with assist | §B2 |
 | B3 | Collider overlap in multi-view fit | **done** | Deepest overlap at start 53.3 → 1.8 mm (seed 0); 0 / 2 / 1 objects move (last week 3 / 3 / 2); reference IoU after settle 0.442 / 0.248 / 0.381 (last week 0.545 / 0.316 / 0.331) | §B3 |
 | B4 | SimFoundry background stage | **done** (1 clip, 1 run) | 350-frame kitchen clip: background and 5 objects load together in Isaac Sim and line up with the video. Faults: inpainting invented surfaces at the sink, the moving cupboard door smears, the pan falls 18.7 cm off its stack in the settle. Background is visual only (no collision) | §B4 |
-| B5 | Motion blur | **done** (4 variants, one run each) | RealVDeblur (Dec 18): frame 3.1× sharper (Restormer +6 %); scene rows pending. | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
+| B5 | Motion blur | **done** (4 variants, one run each) | RealVDeblur (Dec 18): frame 3.1× sharper (Restormer +6 %); its scene finds the second plate and bottle but splits the hob into parts; 12 objects, 4 move > 2 cm. | Chosen frame ranks 2,002 of 2,300 in sharpness; Restormer +6 % only. Settled objects / moved > 2 cm: control 3 / 0, Restormer 4 / 3, sharpest nearby frame (434, a different view) 7 / 4. The rule's main number (held-out IoU) was not measurable on clip B | §B5 |
 | C | Grasp from hand pose | partial: CLAUDE.md updated; no hand-pose model installed (install blocked: MANO license) | | §C |
 
 ## A1. Is the robot where the video says? **done**
@@ -654,6 +661,11 @@ variants (one run each).
 | (2) stage-5 candidates / pass the 0.15 share | – | 4 / 3 ("lid", share 0.001, rejected) | 5 / 4 ("lid", 0.000, rejected) | 7 / 7 |
 | (3) objects in the settled scene | 3 | 3 (lid, plates, gas stove) | 4 (lid ×2, plates, gas stove) | 7 (plastic container ×3, plate with knife ×2, sponge, glass) |
 | (4) moved > 2 cm in the settle | 1 of 3 | **0 of 3** | 3 of 4 | 4 of 7 |
+
+**RealVDeblur column (Dec 18, same rows, same counting; it reproduces the three columns above):** (1) 8 names (adds knife, oil bottle, dish rack;
+drops bottle, jar); (2) 12 candidates, all pass the share; (3) 12 settled objects (plates, gas stove, container, 2 knives, 2 spoons, 5 lids, 4 of the
+lids being burner caps by eye); (4) 4 of 12 moved > 2 cm; (5) not measurable (0 held-out frames).
+
 | (5) held-out multi-view IoU | – (nothing to fit) | **not measurable** (0 held-out frames) | **not measurable** (0) | **not measurable** (1 frame, one object, no score written) |
 
 - **The main number of the rule could not be computed.** The multi-view fit needs an object's mask in ≥ 2 other
