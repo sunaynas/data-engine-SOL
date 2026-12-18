@@ -2,7 +2,7 @@
 # B5 RealVDeblur (rule in report.md, Dec 18): wait for the weights, run on scene.mp4 frames 449-469 under the GPU lock (native size,
 # fallback 960x544 on failure), rebuild frame 459, then the clip-B variant run. Detached; log runs/b5/realvdeblur/run.log.
 set -uo pipefail
-P=$(dirname "$(realpath "$0")"); cd "$P/.."; D=runs/b5/realvdeblur; W=~/vla-recon/weights/realvdeblur; RV=~/vla-recon/repos/RealVDeblur
+P=$(dirname "$(realpath "$0")"); cd "$P/.."; D=$(realpath runs/b5/realvdeblur); W=~/vla-recon/weights/realvdeblur; RV=~/vla-recon/repos/RealVDeblur
 PY=~/miniforge3/envs/void/bin/python
 until grep -q DLDONE runs/deblur/download.log; do pgrep -f "hf download" > /dev/null || { echo "download stopped without DLDONE"; exit 1; }; sleep 60; done
 ARGS="--input $D/in --wan_model_dir $W/Wan2.1-T2V-1.3B --checkpoint $W/rbjin/realvdeblur_dmd.safetensors --device cuda:0"
