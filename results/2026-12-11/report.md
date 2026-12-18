@@ -597,6 +597,19 @@ Figure `figures/b5_variants.jpg` (per variant: input frame | stage-5 detections,
 input). Data `data/b5/<variant>/`. GPU per variant (whole-card peaks, no other user): stage 5 435–834 s (20.9 GB),
 stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64–103 s (5.8 GB); wall 06:17–08:23 for all three.
 
+### B5 RealVDeblur: rule (fixed Dec 18, before download finished, code or results)
+- **Correction:** RealVDeblur was reported blocked by a 17 GB download. Its inference code (`OpenImagingLab/RealVDeblur` @ `63a2eb0`,
+  `model/src/realvdeblur_pipeline.py`) loads only the Wan2.1-T2V-1.3B DiT (5.68 GB) and VAE (0.51 GB) plus its own 0.18 GB checkpoint,
+  which carries a precomputed prompt embedding (`prompt_emb`); the 11.4 GB text encoder is never loaded. 6.4 GB total, within the Dec 11 approval.
+  Hugging Face shows apache-2.0 and no gate for both weight repos; the GitHub repo shows no license file.
+- **Input:** `scene.mp4` frames 449–469 (21 frames, the default temporal window, centred on frame 459 = the chosen `frame_0460.png`), PNG,
+  native 1920×1080. The code centre-crops to multiples of 16 (1920×1072); the 4 cut rows top and bottom are taken from the original frame.
+  If it runs out of GPU memory at native size: 960×544, output resized back to 1920×1080 (bicubic), reported as such. One step, seed 0, bf16 (defaults).
+- **Measured, as for Restormer:** sharpness of output frame 459 (same variance-of-Laplacian function, `b5_deblur.sharp`) vs the original;
+  crops in the same box; then `b5_variant.sh realvdeblur459` (frame index 3 replaced) and the same table rows (1)–(5). One run.
+- **Reading, fixed now:** sharpness gain ≥ 2× → this model removes this blur (Restormer: +6 %). The scene rows are one run and B1 shows
+  run-to-run spread, so they are reported, not judged.
+
 ## B4. SimFoundry's background reconstruction: **done, one clip, one run**
 
 **Result, Dec 11 (night).** Clip `clip_A_task`, 350 frames at 672x384, local Qwen, $0. Every step finished (`runs/b4/bg.log`, rc=0).
