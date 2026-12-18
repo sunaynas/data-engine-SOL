@@ -1,4 +1,6 @@
-# Dec 11 Mellon session (run Dec 8–10): results
+# Results since the Dec 4 meeting (run Dec 8–11; literature Dec 18): one combined result
+
+No meeting was held on Dec 11; this file and `results/2026-12-11/` are one result for the next meeting. Headline: DROID replay 1 of 8 plain, 2 of 8 with assist (was 0 of 8); kitchen clip rebuilt in Isaac Sim (B4). The "Numbers" section below is the Dec 8–10 baseline; the final state is under "Added Dec 11".
 
 Full write-up, figures and commands: `results/2026-12-11/report.md` (one-page summary at the top, then one section per
 item). This file is the short version for the planning notes. Every number was produced by a run this week; nothing was
@@ -66,3 +68,7 @@ estimated.
 - **Blocks more successes:** in 4 scenes the object is 2-4 cm from where the jaws close (placement vs calibration not separated); AUTOLab 12:46's plain grip slips;
   CLVR and PennPAL have no stereo scene in these conditions and count as failures.
 - **B4:** done on the kitchen clip (1 clip, 1 run, 350 frames, local Qwen, $0). Background + 5 objects load in Isaac Sim and line up with the video by eye. Splat fit to the cleaned training frames: median 24.3 dB (63 of 315 frames). Faults: invented surfaces at the sink, smeared cupboard door, wok falls 18.7 cm in the settle, background has no collision. First attempt failed on pyarrow/NumPy in the `void` env (pinned 21.0.0).
+
+## Added Dec 18: literature on replay (no new runs)
+- Read 5 papers on replaying robot trajectories in reconstructed scenes (`results/2026-12-11/decision-log.md` §5). High DROID replay rates come from searching placement with the replay outcome or trajectory (excluded by our rules) or from small or unspecified denominators; none reports a cm-level tolerance. SceneRig reports SimFoundry at 9 of 25 replays on their rig.
+- Correction: the cube/pen "robot side, not the object" reading is 2 objects, post hoc; placement vs calibration stays not separated.

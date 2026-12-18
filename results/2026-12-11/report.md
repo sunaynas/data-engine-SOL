@@ -1,19 +1,53 @@
-# DROID baseline and Mellon's Dec 4 items (Mellon meeting Fri Dec 11, 11 AM)
+# Results since the Dec 4 meeting: DROID replay, Mellon's Dec 4 items, kitchen background (Dec 8–18)
 
-Status: **complete** (started 2026-12-08 22:07, finished 2026-12-09 08:40). Every number below is from a run this week; anything not run is under "Not run / Blocked".
-- **Added Dec 9 afternoon:** reconstruction fixes F1–F3 (snap without free scale, body mapping by masks, size-prior mono scale) in `recon-fixes.md`: still 0 of 8; mapping 6 of 7 correct (was 3 of 7); held-out CLVR episodes not reconstructable (stage 3). Then scene-assembly fixes F4–F8 (table = measured plane, objects resting upright on it, height from stereo): pads now lift the object in 4 of 5 intact scenes, the first plain no-demo grasp-and-carry, and 1 of 8 success with assist (fragile). Note: DROID's camera calibration is known to be imperfect (DROID paper §III-B; CtRNet-X; CalibAll differs from DROID's recorded extrinsics by 4.4 cm / 3.9° on average), but our direct checks show it does not explain our ~2 cm sideways bias in 3 of 5 scenes. Every decision, with its evidence and verified quotes, is in `decision-log.md`. (The earlier "~1.4 cm / 1.6° between good calibrations" figure was retracted on Dec 11: its source paper is withdrawn and does not contain it.)
-- Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Last week: `results/2026-12-04/report.md`.
-- Machine at start (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; **another user on the card** (3 python
-  processes, 16,956 MiB, 100% util). Disk 147 GB free (`df -h /`, 92% used).
+**One combined result.** There was no meeting on Dec 11, so this file covers everything since Dec 4: the work of Dec 8–11 and the
+literature check of Dec 18. No new runs were made after Dec 11, 04:00. Every number is from a run we did; anything not run is under
+"Not run / Blocked". The detail sections further down keep their dated notes (what we believed when, and what was corrected).
+- Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Previous meeting: `results/2026-12-04/report.md`.
+- Machine (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; shared with another user. Paid API $0.
+- Why each fix was tried or dropped, with evidence and verified quotes: `decision-log.md`. Fix rules and results: `recon-fixes.md`.
 
 ## Summary (one page)
 
-**Update, Dec 11 (replaces the "0 of 8" headline): DROID replay now 1 of 8 plain, 2 of 8 with assist**, from the video only (c17, `recon-fixes.md`).
-The plain success (AUTOLab 12:38, cup onto cup) holds in 4 of 8 runs when the cup is moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
-What unlocked it: our object meshes were 1.1-1.5x too narrow and two cups were upside down; both are now fitted to the frame-0 mask. What is left: in 4 scenes
-the object is 2-4 cm from where the jaws close (object placement or camera calibration, not separated).
+**1. DROID replay from the video only: 0 of 8 → 1 of 8 plain, 2 of 8 with grip assist.** 8 episodes, fixed selection rule, all 8
+in the denominator (2 have no usable scene and count as failures).
 
-**What broke the A5 replays first (Dec 9): depth.** Not calibration (at PennPAL), and not friction.
+| condition | what it adds | plain | assist |
+|---|---|---|---|
+| A5 best (c3/c4 stereo) | baseline, Dec 8–9 | 0 | 0 |
+| c11 | table = measured plane, objects rest upright, height from stereo (F1, F4–F8) | 0 | 1 |
+| c13 | + MuJoCo multi-contact (F10) | 0 | 1 |
+| c15 | + mesh width fitted to the frame-0 mask (F13) | 0 | 1 |
+| c16 | + resting face and heading from the mask (F15) | 1 | 2 |
+| **c17** | + thin-object colliders (F16) | **1** | **2** |
+
+- The plain success (AUTOLab 12:38, cup onto cup) holds in 4 of 8 runs with the cup moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
+- **What unlocked it:** the object meshes were 1.1–1.5× too narrow and two cups were upside down.
+- **What is left:** in 4 episodes the object is 2–4.5 cm from where the jaws close. Whether that is our object placement or DROID's
+  camera calibration is **not separated**. In 2 of them (cube, pen) the object sits within 0.7 cm of the real fingers in the camera's
+  own view, which points at the robot side, but that is 2 objects, read after seeing the data. Both calibration corrections we tried
+  failed (frame-0 robot outline: 0 of 8; answer-key calibration: failed its own check). The grasp tolerates about 0.5 cm.
+- **How others do it (read Dec 18, `decision-log.md` §5):** the papers with high DROID replay rates search object placement using the
+  replay outcome or the robot's trajectory (the answer key we exclude), or report few or unspecified episodes. The closest to our
+  rules (RoboSnap: DROID calibration as-is, no repair) reports 5 of 5 scenes. SceneRig reports SimFoundry, our reconstruction
+  pipeline, at 9 of 25 replays on their rig. Nobody reports how many cm of error replay tolerates.
+
+**2. Kitchen clip rebuilt as a simulator scene (B4).** 350 frames; the background and 5 objects open together in Isaac Sim and line up
+with the video by eye ([real vs sim](figures/b4_real_vs_isaac.jpg)). Faults: the sink area under the dish rack is invented and differs
+between frames; the moving cupboard door smears; the pan falls 18.7 cm when physics starts; the background has no collision. One clip, one run.
+
+**3. Mellon's other Dec 4 items, one line each:**
+- **A1 robot vs video:** the real 2F-85 gripper sits +45° from robosuite's mount (fixed; demo-calibrated PennPAL 7 of 7 forces, was 3 of 7). RAIL's arm is 5.5 cm off.
+- **A2 depth vs robot (7 episodes):** stereo 0.6–15.5 % too far (median 4.6 %); monocular 1.11–2.05× too far (median 1.61×), a different factor each episode.
+- **A3/A4 friction:** not the limit (μ 0.5–1.5 all work); VLM friction and mass change no outcome.
+- **B1 seeds:** stages 6 and 7 change object shapes run to run; stage 8 is not repeatable at a fixed seed.
+- **B2/B3 colliders:** VLM-chosen colliders give no consistent gain; collider-based overlap cut the deepest start overlap from 53 to 1.8 mm.
+- **B5 blur:** Restormer sharpens the chosen frame by only 6 %.
+- **C hand pose:** blocked (MANO license for HaMeR / WiLoR).
+
+### Starting point: the A5 baseline (Dec 8–9), before the fixes
+
+**What broke the A5 replays first: depth.** Not calibration (at PennPAL), and not friction.
 
 **A5, 8 DROID episodes, 6 conditions, §4b gripper, plain / with assist:**
 
