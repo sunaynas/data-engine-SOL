@@ -1,16 +1,20 @@
 # Results since the Dec 4 meeting: DROID replay, Mellon's Dec 4 items, kitchen background (Dec 8–18)
 
-**One combined result.** There was no meeting on Dec 11, so this file covers everything since Dec 4: the work of Dec 8–11 and the
-literature check of Dec 18. No new runs were made after Dec 11, 04:00. Every number is from a run we did; anything not run is under
+**One combined result.** There was no meeting on Dec 11, so this file covers everything since Dec 4: the runs of Dec 8–11, and on Dec 18
+the papers check, the answer-key shift search, the replay videos and RealVDeblur. Every number is from a run we did; anything not run is under
 "Not run / Blocked". The detail sections further down keep their dated notes (what we believed when, and what was corrected).
 - Repo: `data-engine-SOL`, branch `nov-recon-molmo-goalscript`. Previous meeting: `results/2026-12-04/report.md`.
-- Machine (2026-12-08 22:07): RTX 4090 24 GB, driver 580.95.05; shared with another user. Paid API $0.
+- Machine: RTX 4090 24 GB, driver 580.95.05; shared with another user. Paid API $0.
 - Why each fix was tried or dropped, with evidence and verified quotes: `decision-log.md`. Fix rules and results: `recon-fixes.md`.
 
-## Summary (one page)
+## Summary
 
-**1. DROID replay from the video only: 0 of 8 → 1 of 8 plain, 2 of 8 with grip assist.** 8 episodes, fixed selection rule, all 8
-in the denominator (2 have no usable scene and count as failures).
+### 1. DROID replay from the video only: 0 of 8 → 1 of 8 plain, 2 of 8 with grip assist
+
+![Replay successes by condition](figures/replay_progress.png)
+
+8 episodes, fixed selection rule, all 8 in the denominator (CLVR and PennPAL have no usable scene and count as failures).
+"Grip assist" attaches the object to the hand once the jaws close, so it tests placement and carrying, not the grip.
 
 | condition | what it adds | plain | assist |
 |---|---|---|---|
@@ -21,30 +25,93 @@ in the denominator (2 have no usable scene and count as failures).
 | c16 | + resting face and heading from the mask (F15) | 1 | 2 |
 | **c17** | + thin-object colliders (F16) | **1** | **2** |
 
-- **Videos** of every c17 replay, real vs sim, success and failure: [videos/README.md](videos/README.md).
-- The plain success (AUTOLab 12:38, cup onto cup) holds in 4 of 8 runs with the cup moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
-- **What unlocked it:** the object meshes were 1.1–1.5× too narrow and two cups were upside down.
-- **What is left:** in 4 episodes the object is 2–4.5 cm from where the jaws close. Whether that is our object placement or DROID's
-  camera calibration is **not separated**. In 2 of them (cube, pen) the object sits within 0.7 cm of the real fingers in the camera's
-  own view, which points at the robot side, but that is 2 objects, read after seeing the data. Both calibration corrections we tried
-  failed (frame-0 robot outline: 0 of 8; answer-key calibration: failed its own check). The grasp tolerates about 0.5 cm.
-- **How others do it (read Dec 18, `decision-log.md` §5):** the papers with high DROID replay rates search object placement using the
-  replay outcome or the robot's trajectory (the answer key we exclude), or report few or unspecified episodes. The closest to our
-  rules (RoboSnap: DROID calibration as-is, no repair) reports 5 of 5 scenes. SceneRig reports SimFoundry, our reconstruction
-  pipeline, at 9 of 25 replays on their rig. Nobody reports how many cm of error replay tolerates.
+**What it looks like.** Real camera (left) and simulation (right) at the start, the grasp and the end, plain grip. Rows: AUTOLab 12:38
+(success: the blue cup ends on the orange cup), IRIS (the jaws close beside the flat pen), GuptaLab 10:59 (the jaws reach the cube and rise
+without it), ILIAD (no grip on the marker). **All 12 videos** (6 episodes × plain/assist): [videos/README.md](videos/README.md).
 
-**2. Kitchen clip rebuilt as a simulator scene (B4).** 350 frames; the background and 5 objects open together in Isaac Sim and line up
-with the video by eye ([real vs sim](figures/b4_real_vs_isaac.jpg)). Faults: the sink area under the dish rack is invented and differs
-between frames; the moving cupboard door smears; the pan falls 18.7 cm when physics starts; the background has no collision. One clip, one run.
+![c17 replays, real vs sim](figures/c17_replay_frames.jpg)
 
-**3. Mellon's other Dec 4 items, one line each:**
+**What unlocked the first success: object shape.** Our meshes were 1.1–1.5× too narrow, and two cups were upside down. Red = our mesh
+projected into the first frame, green = the object's mask. Before (c11, top) and after fitting width, resting face and heading to the mask (c16, bottom):
+
+![Mesh outline vs mask, before](figures/mesh_fit_before.jpg)
+![Mesh outline vs mask, after](figures/mesh_fit_after.jpg)
+
+The plain success (AUTOLab 12:38) holds in 4 of 8 runs with the cup moved 0.5 cm, and the cup ends tipped on top of the other, not nested.
+
+### 2. Why the rest fail: not mainly where the objects are (answer-key check, Dec 18)
+
+A **diagnostic, not a result**: we moved the object on a ±4 cm grid and replayed at each point (567 replays, CPU). It uses the outcome to
+place the object, which a robot in a new scene cannot do, so it never enters the success count above. It answers one question: would the
+replay work if the object were in the right place? Rule fixed and committed before the run (`recon-fixes.md`).
+
+![Shift-search grids](figures/shift_search_grid.png)
+
+- **AUTOLab 12:46: placement.** It succeeds 1 cm from where we put the cup.
+- **AUTOLab 12:38** succeeds at 32 of 81 points, so the success is not a knife-edge.
+- **GuptaLab 10:59, ILIAD and IRIS are never lifted anywhere on the grid.** Their 2–4.5 cm offset is not what stops them. GuptaLab 11:02 lifts at one point only.
+- **What that points at (observations, not tested):** IRIS's fingers touch the pen in 0 of 81 replays, and ILIAD's never both at once:
+  the jaws close above or beside short, thin objects. GuptaLab 10:59's cube is gripped by both fingers in 28 replays but never lifted above
+  0.9 cm: the grip itself fails. These are the next things to look at, from these replays, before any fix.
+- With the answer key, 2 of 8 replay plain. That is the ceiling for placement fixes alone within ±4 cm on these scenes.
+
+### 3. How other papers get replay to work
+
+See the section **"How others get replay to work"** below: what 5 recent papers do, their numbers and how they compare with ours.
+In one line: the high DROID replay rates come from placing objects with the replay outcome or the robot's trajectory (the answer key we
+exclude), or from few or unspecified episodes; the closest to our rules reports 5 of 5 scenes; nobody reports how many cm replay tolerates.
+
+### 4. Kitchen clip rebuilt as a simulator scene (B4)
+
+350 frames; the background and 5 objects open together in Isaac Sim and line up with the video by eye. Left: real clip; right: Isaac Sim from the same camera.
+
+![Kitchen clip, real vs Isaac Sim](figures/b4_real_vs_isaac.jpg)
+
+Faults: the sink area under the dish rack is invented and differs between frames; the moving cupboard door smears; the pan falls 18.7 cm
+when physics starts; the background has no collision, so a robot cannot touch it yet. One clip, one run.
+
+### 5. Motion blur (B5): RealVDeblur makes the frame 3.1× sharper
+
+Clip B's chosen frame before (left) and after RealVDeblur (right); bottom row is a crop. Sharpness 37.6 → 116.5 (Restormer: +6 %). It is a
+generative model, so fine detail may be invented. Whether the sharper frame builds a better scene is running (one run).
+
+![RealVDeblur before and after](figures/b5_realvdeblur_crops.jpg)
+
+### 6. Mellon's other Dec 4 items, one line each
 - **A1 robot vs video:** the real 2F-85 gripper sits +45° from robosuite's mount (fixed; demo-calibrated PennPAL 7 of 7 forces, was 3 of 7). RAIL's arm is 5.5 cm off.
 - **A2 depth vs robot (7 episodes):** stereo 0.6–15.5 % too far (median 4.6 %); monocular 1.11–2.05× too far (median 1.61×), a different factor each episode.
 - **A3/A4 friction:** not the limit (μ 0.5–1.5 all work); VLM friction and mass change no outcome.
 - **B1 seeds:** stages 6 and 7 change object shapes run to run; stage 8 is not repeatable at a fixed seed.
 - **B2/B3 colliders:** VLM-chosen colliders give no consistent gain; collider-based overlap cut the deepest start overlap from 53 to 1.8 mm.
-- **B5 blur:** RealVDeblur makes the chosen frame 3.1× sharper (Restormer: +6 %); whether that gives a better scene is pending.
 - **C hand pose:** blocked (MANO license for HaMeR / WiLoR).
+
+## How others get replay to work (papers read Dec 18)
+
+**Question:** our replay is 1 of 8. How do other groups get recorded robot trajectories to replay in reconstructed scenes, and are their
+numbers comparable? Five recent papers, read on arXiv (HTML versions). Quotes are verbatim; numbers are as the papers state them.
+Full notes: `decision-log.md` §5.
+
+| paper | data | replay result | how objects end up in the right place | uses the answer key? |
+|---|---|---|---|---|
+| **Agentic Real2Sim** ([arXiv 2607.19190](https://arxiv.org/abs/2607.19190)) | DROID, 500 random episodes, all counted | 48.4 % succeed, 5.6 % partial, 46.0 % fail; success = AI judges score ≥ 8/10 against real keyframes | "tests small shifts of the manipulated object and retains the placement that produces a successful grasp"; robot base fitted "against the robot mask" | **yes**: object position searched with the replay outcome |
+| **RoboSnap** ([arXiv 2607.06699](https://arxiv.org/abs/2607.06699)) | DROID, 5 scenes (30 cases in an appendix) | 5 of 5 scenes; 73–83 % of the 30 cases (appendix, not read verbatim) | "object placement is determined by the recovered layout"; DROID calibration used as-is | **no**: closest to our rules |
+| **WorldMirror** ([arXiv 2610.31834](https://arxiv.org/abs/2610.31834)) | DROID, replay "without any trajectory modification" | "100% on the evaluated demonstrations" vs 40 % for a baseline; number of episodes and success rule not found | camera pose and objects fitted to the image; after a failed replay the scene is rebuilt ("identifies the replay failure") | **partly**: a failed replay triggers a rebuild |
+| **R2S-Eval** ([arXiv 2609.03276](https://arxiv.org/abs/2609.03276)) | own humanoid, 3,445 replays | 97.8 % | first frame plus per-task offsets tuned by replaying; on failure, move the object up to ±1 cm (any rotation) and retry, up to 8 times | **yes**: retries and tuned offsets |
+| **SceneRig** ([arXiv 2610.28585](https://arxiv.org/abs/2610.28585)) | own bimanual rig, 25 demos, calibrated with a checkerboard | 20 of 25; **SimFoundry (our pipeline) 9 of 25**; 11 of 25 without its pose-adjustment step | objects nudged until they match the image and sit stably | **no** |
+
+**What this means for us**
+- **Our 1 of 8 uses no answer key, and that is the strict end of the field.** Those with high DROID rates either search placement
+  with the replay outcome (Agentic Real2Sim: 48 % on 500 episodes) or report few or unspecified episodes (RoboSnap 5 scenes, WorldMirror count not found).
+- **The method closest to our rules (RoboSnap) is the one to compare against.** It uses DROID's calibration unchanged and does not repair
+  failures. We have not run it, so we cannot say how it would do on our 8 episodes.
+- **Our answer-key check is the same move Agentic Real2Sim makes**, and on our scenes it gives 2 of 8: placement fixes alone would not reach their rates.
+- **Replay is very sensitive to small errors**, but nobody measures how much. R2S-Eval: "Replay outcomes are sensitive to small initialization
+  errors because slight pose deviations may alter contact timing." Our A3 sweep found about 0.5 cm along the closing axis.
+- **SimFoundry is a known weak point:** an independent paper puts it at 9 of 25 replays where SceneRig's image-matching pose step gets 20 of 25.
+  That step (nudging objects to match the image and rest stably, no answer key) is allowed under our rules and is a candidate fix.
+- **Calibration:** the two DROID papers that refine it (Agentic Real2Sim, WorldMirror) fit the robot or scene to the image. Our version of that
+  (F9) made placement worse; neither paper says which frames it uses.
+- **Not read verbatim:** the ends of WorldMirror and Agentic Real2Sim, and the middle of SceneRig.
 
 ### Starting point: the A5 baseline (Dec 8–9), before the fixes
 
@@ -136,6 +203,9 @@ every roll keeps the region roll-neutral; a held object near the fingers can lea
 the recorded joints and gripper opening, roll θ about the hand z axis swept −90…+90° in 5° steps; figures
 `figures/a1_PennPAL_per_step.png`, `figures/a1_RAIL_per_step.png`):
 
+![A1 PennPAL per step](figures/a1_PennPAL_per_step.png)
+![A1 RAIL per step](figures/a1_RAIL_per_step.png)
+
 | | PennPAL | RAIL |
 |---|---|---|
 | steps with gripper in view (valid) | 107 of 123 | 108 of 134 |
@@ -159,6 +229,8 @@ robot mask, per step.)
   calibration is off for this episode; not separated. The calibration source was not changed. **This is likely the
   "≈3.5 cm sideways error" that §4b blamed on reconstruction.**
 - Figure `figures/a1_robot_overlay.jpg` (cyan: SAM 3 robot; red: sim robot, θ 0; yellow: sim gripper, θ +45°).
+
+![A1 robot overlay](figures/a1_robot_overlay.jpg)
 
 **5. Cause and fix.** The PennPAL approach phase, where the measurement is clean, says the real 2F-85 is rolled about
 +45° from robosuite's mount. +45° is exactly what cancels robosuite's −45° Franka-*hand* offset (part 1), i.e. a 2F-85
@@ -212,6 +284,8 @@ tape's wall; the tape still slips out without the assist. Runs `runs/a2-replay/P
 other user). SimFoundry's DA3 (`DA3NESTED-GIANT-LARGE-1.1`, res 448, single pass) on frames 0, 57 and 70 of PennPAL in one
 call, compared with the rendered robot (sim mask eroded 3 px; overlay `figures/a2_mono_robot_overlay.png` confirms the
 mask sits on the arm):
+
+![A2 monocular depth vs robot](figures/a2_mono_robot_overlay.png)
 
 | PennPAL, robot pixels | step 57 | step 70 | stereo (Nov 23 §5b, last week's reference) |
 |---|---|---|---|
@@ -560,6 +634,8 @@ frame without any deblurring. Crops: `figures/b5_restormer_crops.png` (same box 
 different camera position, so that crop shows other objects). The blur here is a large camera motion that this model
 does not undo. Whether the small gain changes what the pipeline finds is the B5 variant run (queued behind B1).
 
+![B5 Restormer crops](figures/b5_restormer_crops.png)
+
 **B5 measurement rule (fixed Dec 9, 06:23, before any variant finished).** For each variant (f434, restormer459,
 orig): (1) objects in the Qwen object list; (2) stage-5 candidates, and how many pass the 0.15 valid-pixel share,
 with each one's share; (3) objects in the final settled scene; (4) objects moved > 2 cm in the settle;
@@ -597,6 +673,8 @@ variants (one run each).
 Figure `figures/b5_variants.jpg` (per variant: input frame | stage-5 detections, iteration 0 | settled scene over the
 input). Data `data/b5/<variant>/`. GPU per variant (whole-card peaks, no other user): stage 5 435–834 s (20.9 GB),
 stage 6 291–662 s (4.3 GB), stage 7 206–402 s (18.3–19.1 GB), stage 8 64–103 s (5.8 GB); wall 06:17–08:23 for all three.
+
+![B5 variants](figures/b5_variants.jpg)
 
 ### B5 RealVDeblur: rule (fixed Dec 18, before download finished, code or results)
 - **Correction:** RealVDeblur was reported blocked by a 17 GB download. Its inference code (`OpenImagingLab/RealVDeblur` @ `63a2eb0`,
