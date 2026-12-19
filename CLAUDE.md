@@ -42,7 +42,7 @@ data/ runs/   gitignored
 5. **Metrics live in `ie_metrics/definitions.py`** with a `DEFINITIONS_VERSION`; changing a definition bumps it. Rows go to `runs/<run_id>/metrics.jsonl`. Each run gets a `manifest.json`: git SHA, pinned upstream SHAs, pip freeze, GPU/driver, definitions version.
 6. **Shared lab machine.** Use a conda env, no system-level installs, and ask before any download over ~15 GB or anything that needs sudo. Set `MUJOCO_EGL_DEVICE_ID` explicitly.
 7. **API spend.** Cache every raw Gemini response to disk and never re-request a clip that already has one. Stop and ask if a run would cost more than $5.
-8. Commit in logical increments with real messages. Don't push.
+8. Commit in logical increments with real messages, and push the working branch to `origin` (github.com/sunaynas/data-engine-SOL, over SSH) after committing (user, 2026-12-19). Never push to someone else's repo (e.g. SimFoundry's origin is NVlabs).
 9. **End every session** by writing `docs/sessions/<S#>-results.md`: what ran, the numbers with their denominators, versions and SHAs, what broke, what blocks the next session. That file is how results get back into the planning notes.
 
 ## Reference docs (read on demand)
